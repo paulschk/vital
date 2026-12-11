@@ -334,19 +334,98 @@ function tickFasting() {
     if (!current) {
       $('#fastElapsed').textContent = '—';
       $('#fastRemain').textContent = '—';
-      setRing($('#fastRing'), 0);
+      $('#fastState').textContent = 'inactif';
+      $('#fastRing').style.strokeDashoffset = '326';
+      renderFeedWindow(null, protocol_hours);
       return;
     }
-    const elapsed = Date.now() - new Date(current.started_at).getTime();
+    const startAt = new Date(current.started_at).getTime();
     const target = protocol_hours * 3600 * 1000;
-    $('#fastElapsed').textContent = fmtClock(elapsed);
-    const left = target - elapsed;
-    $('#fastRemain').textContent = left > 0 ? fmtClock(left) : 'objectif atteint';
-    setRing($('#fastRing'), elapsed / target);
+    const delta = Date.now() - startAt;
+
+    if (delta < 0) {
+      // départ programmé dans le futur : on compte à rebours
+      $('#fastElapsed').textContent = fmtClock(-delta);
+      $('#fastRemain').textContent = 'départ programmé';
+      $('#fastState').textContent = 'programmé';
+      setRing($('#fastRing'), 0);
+      updatePhaseCursor(0, protocol_hours);
+    } else {
+      $('#fastElapsed').textContent = fmtClock(delta);
+      $('#fastRemain').textContent = delta < target ? fmtClock(target - delta) : 'objectif atteint';
+      $('#fastState').textContent = 'en cours';
+      setRing($('#fastRing'), delta / target);
+      updatePhaseCursor(delta / 3600000, protocol_hours);
+    }
+    renderFeedWindow(current, protocol_hours);
   };
   step();
   state.timer = setInterval(step, 1000);
 }
+
+/* ── heure de départ libre : rattrapage ou programmation ── */
+const hhmm = (d) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+function isoDay(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function dayTag(d) {
+  return isoDay(d) === localDay() ? '' : ` (${d.toLocaleDateString('fr-FR', { weekday: 'short' })})`;
+}
+
+function renderFeedWindow(current, protocolHours) {
+  const el = $('#feedWindow');
+  if (!el) return;
+  const remaining = 24 - protocolHours;
+  if (!current) { el.textContent = '—'; return; }
+  if (remaining <= 0) { el.textContent = 'aucune — jeûne de 24 h ou plus'; return; }
+  const endMs = new Date(current.started_at).getTime() + protocolHours * 3600000;
+  const from = new Date(endMs);
+  const to = new Date(endMs + remaining * 3600000);
+  el.textContent = `${hhmm(from)}${dayTag(from)} → ${hhmm(to)}${dayTag(to)} · ${remaining} h`;
+}
+
+function toInputValue(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${isoDay(d)}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+$('#startTimeBtn').addEventListener('click', () => {
+  const current = state.fasting?.current ?? null;
+  const base = current ? new Date(current.started_at) : new Date();
+  $('#sheetTitle').textContent = current ? 'Heure de départ' : 'Démarrer un jeûne';
+  $('#sheetBody').innerHTML = `
+    <label>Date et heure de départ</label>
+    <input class="input" id="startAt" type="datetime-local" value="${toInputValue(base)}"/>
+    <p class="hint">Une heure <b>passée</b> si tu as oublié de lancer le jeûne, une heure <b>future</b> pour le programmer.</p>
+    <div class="links">
+      <button class="btn ghost" id="startNow">Maintenant</button>
+      <button class="btn" id="startConfirm">${current ? 'Enregistrer' : 'Démarrer'}</button>
+    </div>`;
+  sheet.hidden = false; backdrop.hidden = false;
+
+  $('#startNow').addEventListener('click', () => {
+    $('#startAt').value = toInputValue(new Date());
+  });
+
+  $('#startConfirm').addEventListener('click', async () => {
+    const value = $('#startAt').value;
+    if (!value) { toast('Choisis une heure'); return; }
+    const iso = new Date(value).toISOString();
+    try {
+      if (current) {
+        await api(`/api/fasting/${current.id}`, { method: 'PATCH', body: { started_at: iso } });
+      } else {
+        await api('/api/fasting/start', { method: 'POST', body: { started_at: iso } });
+      }
+      closeSheet();
+      await loadFasting();
+      toast(current ? 'Heure mise à jour' : 'Jeûne démarré');
+    } catch (e) { toast(e.message); }
+  });
+});
 
 $('#fastToggle').addEventListener('click', async () => {
   try {

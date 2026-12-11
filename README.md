@@ -24,11 +24,15 @@ subscription, no telemetry.
 ## Features
 
 ### Fasting
-- Live timer with progress ring, target and remaining time
+- Live timer with progress ring, target and remaining time — or a countdown when the
+  start is scheduled
 - Standard protocols (14:10, 16:8, 18:6, 20:4, 24:0) **plus custom targets** (4–48 h)
 - **Phase timeline** — digestion → post-absorptive → lipolysis → ketosis → prolonged fast
+- **Eating window** derived from the protocol, with weekday rollover
+- **Adjustable start time** — backdate a forgotten start or schedule one ahead (±7 days),
+  on a new session or on the running one
 - Streaks (current and best), longest fast, 7-day average, total sessions
-- Backdated starts, editing and deletion of past sessions
+- Editing and deletion of past sessions
 - Web Push alerts at the halfway point and at target
 
 ### Nutrition
@@ -81,7 +85,7 @@ docker compose up -d --build
 ```
 
 The app listens on port 8000 inside the container. `compose.yaml` publishes it on
-`192.168.1.251:8097:8000` — edit that line for your own host.
+`8097:8000` — restrict that binding to your LAN address in production.
 
 ```bash
 # health check
@@ -94,6 +98,7 @@ curl http://localhost:8097/api/health
 |----------------|--------------------|----------------------------------|
 | `VITAL_DB`     | `/data/vital.db`   | SQLite database path             |
 | `TZ`           | `Europe/Paris`     | Timezone for local-day bucketing |
+| `VITAL_BIND`   | `127.0.0.1`        | Host address the port binds to   |
 
 Push keys are generated automatically on the first call to `/api/push/key` and stored in
 the `settings` table — no configuration needed.

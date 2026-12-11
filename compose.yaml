@@ -5,7 +5,7 @@ services:
     container_name: vital
     restart: unless-stopped
     ports:
-      - "192.168.1.251:8097:8000"
+      - "${VITAL_BIND:-127.0.0.1}:8097:8000"
     volumes:
       - ./data:/data
     environment:

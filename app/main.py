@@ -742,7 +742,7 @@ def _push_all(title: str, body: str, tag: str = "vital") -> int:
                                    "keys": {"p256dh": s["p256dh"], "auth": s["auth"]}},
                 data=json.dumps({"title": title, "body": body, "tag": tag}),
                 vapid_private_key=pem,
-                vapid_claims={"sub": "mailto:vital@poshaa.fr"},
+                vapid_claims={"sub": "mailto:vital@example.com"},
                 timeout=10,
             )
             sent += 1
@@ -837,6 +837,22 @@ async def _fast_watch() -> None:
 PROTOCOLS = [14, 16, 18, 20, 24]
 
 
+def _validate_start(value: str) -> str:
+    """Accepte une heure passée (rattrapage) ou future (programmation), ±7 jours.
+
+    Normalise en heure locale pour rester cohérent avec `now_iso()`.
+    """
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(400, "heure attendue au format ISO")
+    if parsed.tzinfo is None:
+        parsed = parsed.astimezone()
+    if abs((parsed.astimezone() - datetime.now().astimezone()).total_seconds()) > 7 * 86400:
+        raise HTTPException(400, "l'heure doit se situer à moins de 7 jours")
+    return parsed.astimezone().isoformat(timespec="seconds")
+
+
 class FastStart(BaseModel):
     protocol_hours: Optional[float] = None
     note: Optional[str] = None
@@ -875,7 +891,8 @@ def fasting_start(body: Optional[FastStart] = None) -> dict:
         )
         c.execute(
             "INSERT INTO fasting_sessions(started_at, protocol_hours, note) VALUES (?,?,?)",
-            (body.started_at or now_iso(), protocol, body.note),
+            (_validate_start(body.started_at) if body.started_at else now_iso(),
+             protocol, body.note),
         )
     return {"ok": True}
 
@@ -1273,6 +1290,8 @@ def fasting_patch(session_id: int, body: FastPatch) -> dict:
     for name in ("started_at", "ended_at", "note"):
         value = getattr(body, name)
         if value is not None:
+            if name != "note":
+                value = _validate_start(value)
             fields.append(f"{name}=?")
             values.append(value)
     if not fields:
