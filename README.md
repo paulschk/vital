@@ -178,6 +178,10 @@ docker exec -e KEYSTORE_PASS vitalb bash /app/build-inner.sh
 The signing certificate's SHA-256 must be published at `/.well-known/assetlinks.json`
 (served by `main.py`) or the TWA opens with a URL bar.
 
+`apk/twa-manifest.json` and the `assetlinks` route carry the live package id and hostname
+(`fr.poshaa.vital` / `vital.poshaa.fr`). They are the app's identity, not a secret — change
+both together if you rebuild under your own identity.
+
 ## Deployment notes
 
 - **TLS is terminated by the edge**, one vhost per hostname; a missing block means a
