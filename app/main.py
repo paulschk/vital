@@ -29,6 +29,10 @@ from pydantic import BaseModel
 DB_PATH = Path(os.environ.get("VITAL_DB", "/data/vital.db"))
 STATIC_DIR = Path(__file__).parent / "static"
 OFF_URL = "https://world.openfoodfacts.org/api/v2/product/{code}.json"
+
+# Version servie par cette instance ; doit suivre le dernier tag publié.
+APP_VERSION = "1.1.0"
+GITHUB_REPO = "paulschk/vital"
 OFF_TIMEOUT = 8
 
 app = FastAPI(title="Vital", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -1333,9 +1337,56 @@ def sleep_status() -> dict:
     }
 
 
+@app.get("/api/update")
+def update_check() -> dict:
+    """Dernière release GitHub, en cache une heure. Source de vérité pour l'APK."""
+    with db() as c:
+        cached = c.execute("SELECT v FROM settings WHERE k='update_cache'").fetchone()
+    data: dict[str, Any] | None = None
+    if cached:
+        try:
+            blob = json.loads(cached["v"])
+            stamp = datetime.fromisoformat(blob["at"])
+            if datetime.now().astimezone() - stamp < timedelta(hours=1):
+                data = blob["data"]
+        except Exception:
+            data = None
+
+    if data is None:
+        data = {"latest": None, "url": None, "published_at": None}
+        try:
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+                headers={"Accept": "application/vnd.github+json", "User-Agent": "Vital"},
+            )
+            with urllib.request.urlopen(req, timeout=8) as r:
+                payload = json.load(r)
+            tag = (payload.get("tag_name") or "").lstrip("v")
+            assets = payload.get("assets") or []
+            apk = next((a.get("browser_download_url") for a in assets
+                        if str(a.get("name", "")).endswith(".apk")), None)
+            data = {"latest": tag or None,
+                    "url": apk or payload.get("html_url"),
+                    "published_at": payload.get("published_at")}
+            with db() as c:
+                c.execute("INSERT OR REPLACE INTO settings(k,v) VALUES('update_cache',?)",
+                          (json.dumps({"at": now_iso(), "data": data}),))
+        except Exception:
+            pass
+
+    def parts(v: str) -> tuple[int, ...]:
+        try:
+            return tuple(int(x) for x in v.split(".")[:3])
+        except ValueError:
+            return (0,)
+
+    behind = bool(data.get("latest")) and parts(str(data["latest"])) > parts(APP_VERSION)
+    return {**data, "current": APP_VERSION, "behind": behind}
+
+
 @app.get("/api/health")
 def health() -> dict:
-    return {"ok": True, "time": now_iso(), "db": str(DB_PATH)}
+    return {"ok": True, "time": now_iso(), "version": APP_VERSION, "db": str(DB_PATH)}
 
 
 # ─────────────────────────────── fichiers statiques ───────────────────────────────

@@ -746,6 +746,7 @@ function openPortionSheet(food) {
 /* ─────────────── service worker ─────────────── */
 /* ─────────────── ACCUEIL ─────────────── */
 async function loadHome() {
+  checkUpdate();
   const hour = new Date().getHours();
   $('#homeGreeting').textContent =
     hour < 6 ? 'Bonne nuit' : hour < 12 ? 'Bonjour' : hour < 18 ? 'Bon après-midi' : 'Bonsoir';
@@ -811,6 +812,27 @@ async function loadHome() {
     $('#statusDot').classList.add('off');
     $('#homeSub').textContent = 'Hors ligne — ' + e.message;
   }
+}
+
+/* ── mise à jour : compare la version servie au dernier tag GitHub ── */
+async function checkUpdate() {
+  const card = $('#updateCard');
+  if (!card) return;
+  try {
+    const info = await api('/api/update');
+    const dismissed = localStorage.getItem('vital.update.dismissed');
+    if (!info.behind || dismissed === String(info.latest)) {
+      card.hidden = true;
+      return;
+    }
+    $('#updateText').textContent = `Version ${info.latest} disponible — tu utilises la ${info.current}.`;
+    $('#updateLink').href = info.url || '#';
+    $('#updateDismiss').onclick = () => {
+      localStorage.setItem('vital.update.dismissed', String(info.latest));
+      card.hidden = true;
+    };
+    card.hidden = false;
+  } catch { /* hors ligne : on n'affiche rien */ }
 }
 
 function miniBars(items) {
