@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<meta name="theme-color" content="#0b0c10"/>
+<meta name="description" content="Vital — jeûne intermittent, nutrition et sommeil, auto-hébergé."/>
+<title>Vital</title>
+<link rel="manifest" href="/manifest.webmanifest"/>
+<link rel="stylesheet" href="/style.css"/>
+<link rel="icon" href="/icon.svg" type="image/svg+xml"/>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-dot" id="statusDot"></span>
+      <span class="brand-name">Vital</span>
+    </div>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="accentBtn" title="Couleur d'accent" aria-label="Couleur d'accent">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 4v16"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ───────── ACCUEIL ───────── -->
+  <section class="view" id="view-home">
+    <h1 class="page-title" id="homeGreeting">Bonjour</h1>
+    <p class="page-sub" id="homeSub">—</p>
+
+    <div class="tiles">
+      <button class="tile" data-goto="fast">
+        <span class="tile-label">Jeûne</span>
+        <span class="tile-value" id="homeFast">—</span>
+        <span class="tile-sub" id="homeFastSub">inactif</span>
+        <span class="tile-spark" id="homeFastSpark"></span>
+      </button>
+      <button class="tile" data-goto="food">
+        <span class="tile-label">Aujourd’hui</span>
+        <span class="tile-value" id="homeKcal">—</span>
+        <span class="tile-sub" id="homeKcalSub">kcal</span>
+        <span class="tile-spark" id="homeMacros"></span>
+      </button>
+      <button class="tile wide" data-goto="sleep">
+        <span class="tile-label">Dernière nuit</span>
+        <span class="tile-value" id="homeSleep">—</span>
+        <span class="tile-sub" id="homeSleepSub">aucune donnée</span>
+        <span class="tile-spark" id="homeSleepSpark"></span>
+      </button>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Repères</h2></div>
+      <div class="grid" id="homeStats"></div>
+    </div>
+
+    <div class="card muted-card">
+      <div class="card-head"><h2>Actions rapides</h2></div>
+      <div class="links">
+        <button class="btn ghost" id="quickFast">Démarrer un jeûne</button>
+        <button class="btn ghost" id="quickFood">Chercher un aliment</button>
+        <button class="btn ghost" id="quickSleep">Importer le sommeil</button>
+      </div>
+      <p class="hint" id="quickState" hidden></p>
+    </div>
+  </section>
+
+  <!-- ───────── JEÛNE ───────── -->
+  <section class="view" id="view-fast" hidden>
+    <h1 class="page-title">Jeûne</h1>
+    <p class="page-sub" id="fastSub">—</p>
+
+    <div class="card hero-card">
+      <div class="ring-wrap">
+        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="ring-track" cx="60" cy="60" r="52"/>
+          <circle class="ring-value" id="fastRing" cx="60" cy="60" r="52"/>
+        </svg>
+        <div class="ring-center">
+          <div class="ring-main" id="fastElapsed">—</div>
+          <div class="ring-label" id="fastState">inactif</div>
+        </div>
+      </div>
+      <div class="hero-side">
+        <div class="stat"><span class="stat-v" id="fastTarget">16 h</span><span class="stat-l">objectif</span></div>
+        <div class="stat"><span class="stat-v" id="fastRemain">—</span><span class="stat-l">restant</span></div>
+        <button class="btn" id="fastToggle">Démarrer</button>
+      </div>
+    </div>
+
+    <div class="card" id="phaseCard">
+      <div class="card-head"><h2>Phase en cours</h2><span class="badge" id="phaseBadge">—</span></div>
+      <div class="phases" id="phaseBar"></div>
+      <p class="hint" id="phaseHint">Démarre un jeûne pour voir la progression.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Protocole</h2></div>
+      <div class="chips" id="protocolChips"></div>
+      <div class="row custom-row">
+        <input class="input" id="customHours" type="number" inputmode="decimal" min="10" max="48" step="0.5" placeholder="heures"/>
+        <button class="btn ghost" id="customApply">Personnalisé</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Séries</h2></div>
+      <div class="grid" id="fastStats"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Poids</h2><span class="badge" id="weightDelta">—</span></div>
+      <div class="row">
+        <input class="input" id="weightInput" type="number" inputmode="decimal" min="20" max="400" step="0.1" placeholder="kg"/>
+        <button class="btn ghost" id="weightSave">Noter</button>
+      </div>
+      <div class="spark-wrap"><svg class="spark" id="weightSpark" viewBox="0 0 300 64" preserveAspectRatio="none"></svg></div>
+      <p class="hint" id="weightHint">Aucune mesure enregistrée.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Notifications</h2></div>
+      <p class="hint">Une alerte à mi-parcours, une autre à l’objectif atteint.</p>
+      <div class="links">
+        <button class="btn ghost" id="pushEnable">Activer</button>
+        <button class="btn ghost" id="pushTest">Tester</button>
+      </div>
+      <p class="hint" id="pushState" hidden></p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Historique</h2></div>
+      <ul class="list" id="fastHistory"><li class="empty">Aucun jeûne terminé</li></ul>
+    </div>
+  </section>
+
+  <!-- ───────── REPAS ───────── -->
+  <section class="view" id="view-food" hidden>
+    <div class="daybar">
+      <button class="btn ghost nav" id="dayPrev" aria-label="Jour précédent">‹</button>
+      <span class="daybar-label" id="foodSub">—</span>
+      <button class="btn ghost nav" id="dayNext" aria-label="Jour suivant">›</button>
+    </div>
+
+    <div class="searchbox">
+      <input class="input" id="foodQuery" placeholder="Rechercher un aliment, une marque…"
+             autocomplete="off" enterkeyhint="search" />
+      <button class="btn ghost" id="scanBtn" title="Scanner un code-barres">Scan</button>
+    </div>
+    <ul class="list results" id="searchResults"></ul>
+    <input id="barcodeInput" type="hidden" />
+    <video id="scanVideo" class="scan-video" playsinline muted hidden></video>
+    <p class="hint" id="scanHint" hidden></p>
+
+    <div class="card hero-card">
+      <div class="ring-wrap">
+        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="ring-track" cx="60" cy="60" r="52"/>
+          <circle class="ring-value" id="kcalRing" cx="60" cy="60" r="52"/>
+        </svg>
+        <div class="ring-center">
+          <div class="ring-main" id="kcalTotal">0</div>
+          <div class="ring-label">kcal</div>
+        </div>
+      </div>
+      <div class="hero-side">
+        <div class="stat"><span class="stat-v" id="macroP">0 g</span><span class="stat-l">protéines</span></div>
+        <div class="stat"><span class="stat-v" id="macroC">0 g</span><span class="stat-l">glucides</span></div>
+        <div class="stat"><span class="stat-v" id="macroF">0 g</span><span class="stat-l">lipides</span></div>
+      </div>
+    </div>
+
+    <div id="mealCards"></div>
+  </section>
+
+  <!-- ───────── SOMMEIL ───────── -->
+  <section class="view" id="view-sleep" hidden>
+    <h1 class="page-title">Sommeil</h1>
+    <p class="page-sub" id="sleepSub">—</p>
+
+    <div class="card hero-card">
+      <div class="ring-wrap">
+        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="ring-track" cx="60" cy="60" r="52"/>
+          <circle class="ring-value" id="sleepRing" cx="60" cy="60" r="52"/>
+        </svg>
+        <div class="ring-center">
+          <div class="ring-main" id="sleepDur">—</div>
+          <div class="ring-label">durée</div>
+        </div>
+      </div>
+      <div class="hero-side">
+        <div class="stat"><span class="stat-v" id="sleepEff">—</span><span class="stat-l">efficacité</span></div>
+        <div class="stat"><span class="stat-v" id="sleepDeep">—</span><span class="stat-l">profond</span></div>
+        <div class="stat"><span class="stat-v" id="sleepRem">—</span><span class="stat-l">REM</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>14 dernières nuits</h2></div>
+      <div class="bars" id="sleepBars"></div>
+    </div>
+
+    <div class="card" id="sleepListCard">
+      <div class="card-head"><h2>Nuits</h2></div>
+      <ul class="list" id="sleepList"><li class="empty">Aucune donnée</li></ul>
+    </div>
+
+    <div id="nightDetail" hidden></div>
+
+    <div class="card" id="sleepConnect">
+      <div class="card-head"><h2>Sleep as Android</h2><span class="badge" id="sleepLinkState">—</span></div>
+      <p class="hint" id="sleepLinkHint">—</p>
+      <div class="links">
+        <button class="btn ghost" id="copyHook">Copier l’URL</button>
+        <label class="btn ghost" for="csvImport">Importer un export</label>
+        <button class="btn ghost" id="sleepTest">Tester</button>
+      </div>
+      <code class="url" id="hookUrl">/api/sleep/webhook</code>
+      <input type="file" id="csvImport" accept=".zip,.csv,application/zip,text/csv" hidden />
+      <details class="steps">
+        <summary>Comment connecter</summary>
+        <ol>
+          <li>Sleep as Android → <b>Paramètres → Services → Automatisation → Webhooks</b></li>
+          <li>Colle l’URL copiée ci-dessus, méthode <b>POST</b></li>
+          <li>Coche les événements de suivi, puis appuie sur <b>Tester</b> ici</li>
+          <li>Pour les nuits détaillées : <b>Sauvegarde → Exporter</b>, puis « Importer un export »</li>
+        </ol>
+        <p class="hint">Le webhook ne transporte que des événements ; l’archive contient l’hypnogramme complet.</p>
+      </details>
+      <p class="hint" id="csvResult" hidden></p>
+    </div>
+
+    <div class="card muted-card">
+      <div class="card-head"><h2>Données</h2></div>
+      <div class="links">
+        <a class="btn ghost" href="/api/export/sleep.csv">Nuits (CSV)</a>
+        <a class="btn ghost" href="/api/export/sleep.json">Sommeil (JSON)</a>
+        <a class="btn ghost" href="/api/export/all.json">Tout (JSON)</a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<nav class="tabbar" role="tablist">
+  <button class="tab active" data-view="home" role="tab">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
+    <span>Accueil</span>
+  </button>
+  <button class="tab" data-view="fast" role="tab">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>
+    <span>Jeûne</span>
+  </button>
+  <button class="tab" data-view="food" role="tab">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3v8a3 3 0 0 0 6 0V3M8 11v10M17 3c-1.5 2-2 4-2 6s.5 3 2 3 2-1 2-3-.5-4-2-6zM17 12v9"/></svg>
+    <span>Repas</span>
+  </button>
+  <button class="tab" data-view="sleep" role="tab">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    <span>Sommeil</span>
+  </button>
+</nav>
+
+<div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-head">
+    <strong id="sheetTitle">Ajouter</strong>
+    <button class="icon-btn" id="sheetClose" aria-label="Fermer">✕</button>
+  </div>
+  <div class="sheet-body" id="sheetBody"></div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

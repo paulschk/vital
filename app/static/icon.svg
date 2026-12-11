@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#0b0c10"/>
+  <!-- anneau : la mesure -->
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#1f2937" stroke-width="26"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#3b82f6" stroke-width="26"
+          stroke-linecap="round" stroke-dasharray="707 236"
+          transform="rotate(-90 256 256)"/>
+  <!-- trace de pouls : le suivi -->
+  <path d="M134 268h56l24-56 34 116 28-60h64" fill="none" stroke="#f4f4f5"
+        stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="340" cy="268" r="15" fill="#3b82f6"/>
+</svg>

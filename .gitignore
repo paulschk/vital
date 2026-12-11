@@ -1,0 +1,24 @@
+# données et artefacts locaux
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# secrets et clés
+*.keystore
+*.jks
+apk/*.apk
+apk/out/
+.env
+
+# déploiement spécifique à l'installation
+/Caddyfile.*
+/cf_*.py
+/smoke.sh
+
+# divers
+__pycache__/
+*.pyc
+*.zip
+shot-*.png
+.DS_Store

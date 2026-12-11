@@ -1,0 +1,25 @@
+FROM node:18-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    ANDROID_SDK_ROOT=/opt/android-sdk \
+    JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        openjdk-17-jdk-headless unzip curl ca-certificates git \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools" \
+    && curl -sSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+       -o /tmp/tools.zip \
+    && unzip -q /tmp/tools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools" \
+    && mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest" \
+    && rm /tmp/tools.zip
+
+ENV PATH=$PATH:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/opt/android-sdk/build-tools/34.0.0
+
+RUN yes | sdkmanager --licenses > /dev/null 2>&1; \
+    sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+RUN npm install -g @bubblewrap/cli
+
+WORKDIR /app

@@ -1,0 +1,13 @@
+services:
+  vital:
+    build: .
+    image: vital:latest
+    container_name: vital
+    restart: unless-stopped
+    ports:
+      - "192.168.1.251:8097:8000"
+    volumes:
+      - ./data:/data
+    environment:
+      VITAL_DB: /data/vital.db
+      TZ: Europe/Paris

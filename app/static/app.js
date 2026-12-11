@@ -1,0 +1,939 @@
+/* Vital — logique cliente. Vanilla, sans dépendance. */
+
+const API = '';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+const state = {
+  view: 'home',
+  fasting: null,
+  today: null,
+  timer: null,
+  scanStream: null,
+  weight: null,
+  stats: null,
+  sleepStatus: null,
+};
+
+/* ─────────────── utilitaires ─────────────── */
+const fmtMin = (m) => {
+  if (m == null) return '—';
+  const h = Math.floor(m / 60), r = Math.round(m % 60);
+  return h ? `${h} h ${String(r).padStart(2, '0')}` : `${r} min`;
+};
+const fmtClock = (ms) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+};
+const frDate = (iso) => {
+  const d = new Date(iso + 'T12:00:00');
+  return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* Date locale — jamais UTC : à 00 h 30, la journée est déjà celle du jour. */
+const localDay = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch {}
+    throw new Error(detail);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+function setRing(el, ratio) {
+  const C = 327;
+  el.style.strokeDashoffset = String(C - Math.max(0, Math.min(1, ratio)) * C);
+}
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.textContent = msg;
+  Object.assign(t.style, {
+    position: 'fixed', left: '50%', bottom: 'calc(84px + env(safe-area-inset-bottom))',
+    transform: 'translateX(-50%)', background: '#1f2937', color: '#e0e0e0',
+    padding: '10px 18px', borderRadius: '999px', fontSize: '.85rem', zIndex: 200,
+    border: '1px solid #374151', maxWidth: '90vw',
+  });
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+/* ─────────────── thème : accent dynamique ─────────────── */
+const SEEDS = [
+  { name: 'Bleu',   a: '#3b82f6', d: '#2563eb', s: '#93c5fd' },
+  { name: 'Turquoise', a: '#14b8a6', d: '#0d9488', s: '#5eead4' },
+  { name: 'Ambre',  a: '#f59e0b', d: '#d97706', s: '#fcd34d' },
+  { name: 'Rose',   a: '#f43f5e', d: '#e11d48', s: '#fda4af' },
+  { name: 'Violet', a: '#8b5cf6', d: '#7c3aed', s: '#c4b5fd' },
+];
+const hexA = (hex, a) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+function applySeed(i) {
+  const s = SEEDS[i] || SEEDS[0];
+  const r = document.documentElement.style;
+  r.setProperty('--accent', s.a);
+  r.setProperty('--accent-dark', s.d);
+  r.setProperty('--accent-soft', s.s);
+  r.setProperty('--accent-a08', hexA(s.a, 0.12));
+  r.setProperty('--accent-a16', hexA(s.a, 0.16));
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#0b0c10');
+  localStorage.setItem('vital.seed', String(i));
+}
+applySeed(Number(localStorage.getItem('vital.seed') || 0));
+
+$('#accentBtn').addEventListener('click', () => {
+  const cur = Number(localStorage.getItem('vital.seed') || 0);
+  applySeed((cur + 1) % SEEDS.length);
+  toast(SEEDS[(cur + 1) % SEEDS.length].name);
+});
+
+/* ─────────────── navigation ─────────────── */
+function showView(v) {
+  state.view = v;
+  $$('.view').forEach((s) => (s.hidden = s.id !== `view-${v}`));
+  $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  window.scrollTo(0, 0);
+  if (v === 'home') loadHome();
+  if (v === 'sleep') loadSleep();
+  if (v === 'fast') loadFasting();
+  if (v === 'food') loadFood();
+}
+$$('.tab').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
+
+/* ─────────────── SOMMEIL ─────────────── */
+async function loadSleep() {
+  loadSleepStatus();
+  try {
+    const [nights, stats] = await Promise.all([api('/api/sleep?limit=30'), api('/api/sleep/stats?days=14')]);
+    $('#statusDot').classList.remove('off');
+
+    if (!nights.length) {
+      $('#sleepSub').textContent = 'Aucune nuit enregistrée pour l’instant.';
+      $('#sleepDur').textContent = '—';
+      setRing($('#sleepRing'), 0);
+      $('#sleepList').innerHTML = '<li class="empty">En attente du premier webhook</li>';
+      $('#sleepBars').innerHTML = '';
+      return;
+    }
+
+    const last = nights[0];
+    $('#sleepSub').textContent = `Dernière nuit · ${frDate(nights[0].night_date)}`;
+    $('#sleepDur').textContent = fmtMin(last.duration_min);
+    setRing($('#sleepRing'), (last.duration_min || 0) / 480);
+    $('#sleepEff').textContent = last.efficiency != null ? `${Math.round(last.efficiency)} %` : '—';
+    $('#sleepDeep').textContent = fmtMin(last.deep_min);
+    $('#sleepRem').textContent = fmtMin(last.rem_min);
+
+    const max = Math.max(...stats.series.map((s) => s.duration_min || 0), 1);
+    $('#sleepBars').innerHTML = stats.series
+      .map((s) => `<div class="bar" style="height:${Math.max(4, ((s.duration_min || 0) / max) * 100)}%"
+        title="${esc(s.night_date)} · ${fmtMin(s.duration_min)}"></div>`)
+      .join('');
+
+    $('#sleepList').innerHTML = nights.slice(0, 12).map((n) => `
+      <li class="tap" data-night="${esc(n.night_date)}">
+        <div class="li-main">
+          <span class="li-title">${esc(frDate(n.night_date))}</span>
+          <span class="li-sub">profond ${fmtMin(n.deep_min)} · REM ${fmtMin(n.rem_min)}${n.efficiency != null ? ` · ${Math.round(n.efficiency)} %` : ''}</span>
+        </div>
+        <span class="li-val">${fmtMin(n.duration_min)}</span>
+        <span class="li-chev" aria-hidden="true">›</span>
+      </li>`).join('');
+    $$('#sleepList .tap').forEach((li) => li.addEventListener('click', () => openNight(li.dataset.night)));
+    loadSleepStatus();
+  } catch (e) {
+    $('#statusDot').classList.add('off');
+    $('#sleepSub').textContent = 'Hors ligne — ' + e.message;
+  }
+}
+
+/* ── détail d'une nuit : hypnogramme et mesures ── */
+const STAGE_COLOR = { awake: '#f59e0b', rem: '#a78bfa', light: '#60a5fa', deep: '#1d4ed8' };
+const STAGE_LABEL = { awake: 'éveillé', rem: 'REM', light: 'léger', deep: 'profond' };
+
+function hypnogram(d) {
+  const segs = d.segments || [];
+  if (!segs.length) return '<p class="hint">Pas d’hypnogramme pour cette nuit.</p>';
+  const t0 = segs[0].from;
+  const t1 = segs[segs.length - 1].to;
+  const span = Math.max(1, t1 - t0);
+  const lane = { awake: 0, rem: 1, light: 2, deep: 3 };
+  const laneH = 20;
+  const W = 360;
+  const parts = segs.map((s) => {
+    const x = ((s.from - t0) / span) * W;
+    const w = Math.max(1.2, ((s.to - s.from) / span) * W);
+    const y = lane[s.stage] * laneH + 1;
+    return `<rect x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${laneH - 4}" rx="2" fill="${STAGE_COLOR[s.stage] || '#60a5fa'}"/>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${W} ${laneH * 4}" class="hypno" preserveAspectRatio="none" role="img"
+    aria-label="Hypnogramme de la nuit">${parts}</svg>`;
+}
+
+async function openNight(date) {
+  const box = $('#nightDetail');
+  box.hidden = false;
+  box.innerHTML = '<div class="card"><p class="hint">Chargement…</p></div>';
+  try {
+    const d = await api(`/api/sleep/night/${date}`);
+    const n = d.night, sm = d.stage_minutes || {}, s = d.sensors || {}, x = d.extra || {};
+    const stat = (v, l) => `<div class="stat"><span class="stat-v">${v}</span><span class="stat-l">${l}</span></div>`;
+    box.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h2>${esc(frDate(date))}</h2>
+          <button class="btn ghost nav" id="closeNight" aria-label="Fermer">✕</button>
+        </div>
+        <div class="hypno-wrap">${hypnogram(d)}</div>
+        <div class="legend">
+          ${Object.keys(STAGE_LABEL).map((k) => `<span><i style="background:${STAGE_COLOR[k]}"></i>${STAGE_LABEL[k]}</span>`).join('')}
+        </div>
+        <div class="grid">
+          <div class="stat"><span class="stat-v">${fmtMin(d.night.duration_min)}</span><span class="stat-l">durée</span></div>
+          ${stat(fmtMin(sm.deep), 'profond')}
+          ${stat(fmtMin(sm.light), 'léger')}
+          ${stat(fmtMin(sm.rem), 'REM')}
+          ${stat(fmtMin(sm.awake), 'éveillé')}
+          ${s.hr ? stat(`${s.hr.avg}`, 'FC moy.') : ''}
+          ${s.hr ? stat(`${s.hr.min}–${s.hr.max}`, 'FC min–max') : ''}
+          ${s.spo2 ? stat(`${s.spo2.avg} %`, 'SpO₂ moy.') : ''}
+          ${x.cycles != null && x.cycles >= 0 ? stat(`${x.cycles}`, 'cycles') : ''}
+          ${x.rating ? stat(`${x.rating} / 5`, 'note') : ''}
+          ${x.snore_sec != null && x.snore_sec >= 0 ? stat(fmtMin(Math.round(x.snore_sec / 60)), 'ronflement') : ''}
+          ${x.noise != null && x.noise >= 0 ? stat(`${x.noise.toFixed(3)}`, 'bruit') : ''}
+        </div>
+        ${x.tags && x.tags.length ? `<p class="hint">${x.tags.map((t) => '#' + esc(t)).join(' ')}</p>` : ''}
+        ${n.comment && !String(n.comment).startsWith('#') ? `<p class="hint">« ${esc(n.comment)} »</p>` : ''}
+        <p class="hint">${d.events ? d.events.length : 0} événement(s) · ${esc(n.started_at || '')} → ${esc(n.ended_at || '')}</p>
+      </div>`;
+    $('#closeNight').addEventListener('click', () => { box.hidden = true; box.innerHTML = ''; });
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) {
+    box.innerHTML = `<div class="card"><p class="hint">Échec : ${esc(e.message)}</p></div>`;
+  }
+}
+
+/* ── notifications push ── */
+function b64ToUint8(base64) {
+  const pad = '='.repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+
+function pushState(msg) {
+  const el = $('#pushState');
+  el.hidden = false;
+  el.textContent = msg;
+}
+
+$('#pushEnable').addEventListener('click', async () => {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    pushState('Ce navigateur ne gère pas les notifications push.');
+    return;
+  }
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { pushState('Permission refusée.'); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const { public_key: publicKey } = await api('/api/push/key');
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: b64ToUint8(publicKey),
+    });
+    const r = await api('/api/push/subscribe', { method: 'POST', body: sub.toJSON() });
+    pushState(`Notifications activées — ${r.subscribers} appareil(s) abonné(s).`);
+  } catch (e) { pushState(`Échec : ${e.message}`); }
+});
+
+$('#pushTest').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/push/test', { method: 'POST', body: {} });
+    pushState(r.sent ? `Test envoyé à ${r.sent} appareil(s).` : 'Aucun appareil abonné — active d’abord.');
+  } catch (e) { pushState(`Échec : ${e.message}`); }
+});
+
+$('#hookUrl').textContent = `${location.origin}/api/sleep/webhook`;
+$('#copyHook').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('#hookUrl').textContent);
+    toast('URL copiée');
+  } catch { toast('Copie impossible'); }
+});
+
+/* ─────────────── JEÛNE ─────────────── */
+async function loadFasting() {
+  try {
+    state.fasting = await api('/api/fasting');
+    const { protocol_hours, protocols, current, history } = state.fasting;
+
+    $('#protocolChips').innerHTML = protocols.map((h) => `
+      <button class="chip ${h === protocol_hours ? 'active' : ''}" data-h="${h}">${h}:${24 - h}</button>`).join('');
+    $$('#protocolChips .chip').forEach((c) => c.addEventListener('click', async () => {
+      await api('/api/fasting/protocol', { method: 'POST', body: { protocol_hours: Number(c.dataset.h) } });
+      loadFasting();
+    }));
+
+    $('#fastTarget').textContent = `${protocol_hours} h`;
+    $('#fastToggle').textContent = current ? 'Terminer' : 'Démarrer';
+    $('#fastToggle').className = 'btn' + (current ? ' danger' : '');
+    $('#fastState').textContent = current ? 'en cours' : 'inactif';
+
+    renderPhases(current, protocol_hours);
+    loadFastStats();
+    loadWeight();
+
+    $('#fastHistory').innerHTML = history.length
+      ? history.slice(0, 12).map((f) => {
+          const mins = f.ended_at ? Math.round((new Date(f.ended_at) - new Date(f.started_at)) / 60000) : 0;
+          const done = mins >= f.protocol_hours * 60;
+          return `<li>
+            <div class="li-main">
+              <span class="li-title">${esc(frDate(f.started_at.slice(0, 10)))}</span>
+              <span class="li-sub">objectif ${f.protocol_hours} h · ${done ? 'atteint' : 'écourté'}</span>
+            </div>
+            <span class="li-val">${fmtMin(mins)}</span>
+            <button class="li-del" data-fast="${f.id}" aria-label="Supprimer">✕</button>
+          </li>`;
+        }).join('')
+      : '<li class="empty">Aucun jeûne terminé</li>';
+
+    $$('#fastHistory .li-del').forEach((b) => b.addEventListener('click', async () => {
+      try {
+        await api(`/api/fasting/${b.dataset.fast}`, { method: 'DELETE' });
+        loadFasting();
+      } catch (e) { toast(e.message); }
+    }));
+
+    tickFasting();
+  } catch (e) {
+    toast('Jeûne indisponible : ' + e.message);
+  }
+}
+
+function tickFasting() {
+  clearInterval(state.timer);
+  const step = () => {
+    const f = state.fasting;
+    if (!f) return;
+    const { current, protocol_hours } = f;
+    if (!current) {
+      $('#fastElapsed').textContent = '—';
+      $('#fastRemain').textContent = '—';
+      setRing($('#fastRing'), 0);
+      return;
+    }
+    const elapsed = Date.now() - new Date(current.started_at).getTime();
+    const target = protocol_hours * 3600 * 1000;
+    $('#fastElapsed').textContent = fmtClock(elapsed);
+    const left = target - elapsed;
+    $('#fastRemain').textContent = left > 0 ? fmtClock(left) : 'objectif atteint';
+    setRing($('#fastRing'), elapsed / target);
+  };
+  step();
+  state.timer = setInterval(step, 1000);
+}
+
+$('#fastToggle').addEventListener('click', async () => {
+  try {
+    const running = !!state.fasting?.current;
+    await api(running ? '/api/fasting/stop' : '/api/fasting/start', { method: 'POST', body: {} });
+    await loadFasting();
+    toast(running ? 'Jeûne terminé' : 'Jeûne démarré');
+  } catch (e) { toast(e.message); }
+});
+
+/* ─────────────── REPAS ─────────────── */
+const MEAL_INFO = {
+  breakfast: { label: 'Petit-déjeuner', icon: '🌅' },
+  lunch: { label: 'Déjeuner', icon: '☀️' },
+  dinner: { label: 'Dîner', icon: '🌙' },
+  snack: { label: 'Collations', icon: '🍎' },
+};
+const MEAL_ORDER = ['breakfast', 'lunch', 'dinner', 'snack'];
+
+state.day = localDay();
+state.meal = defaultMeal();
+
+function defaultMeal() {
+  const h = new Date().getHours();
+  if (h < 11) return 'breakfast';
+  if (h < 15) return 'lunch';
+  if (h < 22) return 'dinner';
+  return 'snack';
+}
+
+function shiftDay(n) {
+  const d = new Date(`${state.day}T12:00:00`);
+  d.setDate(d.getDate() + n);
+  const next = d.toISOString().slice(0, 10);
+  if (next > localDay()) return;
+  state.day = next;
+  loadFood();
+}
+
+$('#dayPrev').addEventListener('click', () => shiftDay(-1));
+$('#dayNext').addEventListener('click', () => shiftDay(1));
+
+async function loadFood() {
+  try {
+    const day = await api(`/api/log?day=${state.day}`);
+    state.today = day;
+    const t = day.totals;
+    const d = new Date(`${state.day}T12:00:00`);
+    const today = localDay();
+    $('#foodSub').textContent = state.day === today
+      ? 'Aujourd’hui'
+      : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    $('#dayNext').disabled = state.day >= today;
+
+    $('#kcalTotal').textContent = Math.round(t.kcal);
+    setRing($('#kcalRing'), t.kcal / 2000);
+    $('#macroP').textContent = `${Math.round(t.protein)} g`;
+    $('#macroC').textContent = `${Math.round(t.carbs)} g`;
+    $('#macroF').textContent = `${Math.round(t.fat)} g`;
+
+    renderMeals(day.entries);
+  } catch (e) { toast('Repas indisponible : ' + e.message); }
+}
+
+function renderMeals(entries) {
+  const groups = { breakfast: [], lunch: [], dinner: [], snack: [] };
+  entries.forEach((e) => { (groups[e.meal] || groups.snack).push(e); });
+
+  $('#mealCards').innerHTML = MEAL_ORDER.map((m) => {
+    const items = groups[m];
+    const kcal = items.reduce((s, e) => s + (e.kcal || 0), 0);
+    const info = MEAL_INFO[m];
+    const body = items.length
+      ? `<ul class="list">${items.map((e) => `
+          <li>
+            <div class="li-main">
+              <span class="li-title">${esc(e.label)}</span>
+              <span class="li-sub">${Math.round(e.grams)} g · P ${Math.round(e.protein || 0)} · G ${Math.round(e.carbs || 0)} · L ${Math.round(e.fat || 0)}</span>
+            </div>
+            <span class="li-val">${Math.round(e.kcal || 0)}</span>
+            <button class="li-del" data-id="${e.id}" aria-label="Supprimer">✕</button>
+          </li>`).join('')}</ul>`
+      : '<p class="meal-empty">Rien pour l’instant</p>';
+    return `
+      <section class="meal${state.meal === m ? ' active' : ''}" data-meal="${m}">
+        <header class="meal-head">
+          <span class="meal-ico" aria-hidden="true">${info.icon}</span>
+          <h2>${info.label}</h2>
+          <span class="meal-kcal">${Math.round(kcal)} kcal</span>
+          <button class="meal-add" data-add="${m}" aria-label="Ajouter à ${info.label}">+</button>
+        </header>
+        ${body}
+      </section>`;
+  }).join('');
+
+  $$('#mealCards .li-del').forEach((b) => b.addEventListener('click', async () => {
+    await api(`/api/log/${b.dataset.id}`, { method: 'DELETE' });
+    loadFood();
+  }));
+  $$('#mealCards [data-add]').forEach((b) => b.addEventListener('click', () => {
+    state.meal = b.dataset.add;
+    renderMeals(entries);
+    $('#foodQuery').focus();
+    $('#foodQuery').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }));
+}
+
+let searchTimer;
+$('#foodQuery').addEventListener('input', (ev) => {
+  clearTimeout(searchTimer);
+  const q = ev.target.value.trim();
+  if (!q) { $('#searchResults').innerHTML = ''; return; }
+  searchTimer = setTimeout(() => searchFoods(q), 260);
+});
+
+async function searchFoods(q) {
+  const el = $('#searchResults');
+  if (q.length < 2) { el.innerHTML = ''; return; }
+  el.innerHTML = '<li class="empty">Recherche…</li>';
+  try {
+    const rows = await api(`/api/foods/search?q=${encodeURIComponent(q)}&limit=20`);
+    if (!rows.length) {
+      el.innerHTML = `<li class="empty">Aucun résultat pour « ${esc(q)} »</li>`;
+      return;
+    }
+    el.innerHTML = rows.map((f, i) => `
+      <li>
+        <div class="li-main">
+          <span class="li-title">${esc(f.name)}</span>
+          <span class="li-sub">${esc(f.brand || '')}${f.kcal != null ? ` · ${Math.round(f.kcal)} kcal/100 g` : ''}${f.qty ? ` · ${esc(f.qty)}` : ''}</span>
+        </div>
+        <button class="btn ghost" data-food-i="${i}">Ajouter</button>
+      </li>`).join('');
+    $$('#searchResults [data-food-i]').forEach((b) => b.addEventListener('click', () => {
+      openPortionSheet(rows[Number(b.dataset.foodI)]);
+    }));
+  } catch (e) { toast(e.message); }
+}
+
+async function lookupBarcode(code) {
+  if (!/^\d{6,14}$/.test(code)) { toast('Code-barres invalide'); return; }
+  try {
+    const res = await api(`/api/foods/barcode/${code}`);
+    if (!res.found) { toast('Produit inconnu chez OpenFoodFacts'); return; }
+    openPortionSheet(res.food);
+  } catch (e) { toast(e.message); }
+}
+
+/* ── scan caméra : API native si présente (Chromium), sinon ZXing embarqué ── */
+$('#scanBtn').addEventListener('click', startScan);
+
+let zxingPromise = null;
+function loadZXing() {
+  if (window.ZXing) return Promise.resolve(window.ZXing);
+  zxingPromise ||= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = '/zxing.min.js';
+    s.onload = () => (window.ZXing ? resolve(window.ZXing) : reject(new Error('bundle vide')));
+    s.onerror = () => reject(new Error('décodeur non chargeable'));
+    document.head.appendChild(s);
+  });
+  return zxingPromise;
+}
+
+async function startScan() {
+  const hint = $('#scanHint');
+  hint.hidden = false;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    hint.textContent = 'Accès caméra indisponible (contexte non sécurisé ?).';
+    return;
+  }
+  hint.textContent = 'Vise le code-barres…';
+  const video = $('#scanVideo');
+  try {
+    state.scanStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' }, audio: false,
+    });
+    video.srcObject = state.scanStream;
+    video.hidden = false;
+    await video.play();
+
+    let native = null;
+    if ('BarcodeDetector' in window) {
+      try {
+        native = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'] });
+      } catch { native = null; }
+    }
+
+    let zx = null;
+    if (!native) {
+      hint.textContent = 'Vise le code-barres… (décodeur embarqué)';
+      const lib = await loadZXing();
+      const reader = new lib.MultiFormatReader();
+      zx = {
+        lib, reader, canvas: document.createElement('canvas'),
+      };
+      zx.reader.setHints(new Map([[lib.DecodeHintType.POSSIBLE_FORMATS, [
+        lib.BarcodeFormat.EAN_13, lib.BarcodeFormat.EAN_8,
+        lib.BarcodeFormat.UPC_A, lib.BarcodeFormat.UPC_E,
+        lib.BarcodeFormat.CODE_128,
+      ]]]));
+    }
+
+    let last = 0;
+    const loop = async () => {
+      if (!state.scanStream) return;
+      const now = performance.now();
+      if (now - last > 250 && video.readyState === video.HAVE_ENOUGH_DATA) {
+        last = now;
+        let code = null;
+        try {
+          if (native) {
+            const codes = await native.detect(video);
+            if (codes.length) code = codes[0].rawValue;
+          } else {
+            const c = zx.canvas;
+            c.width = video.videoWidth || 640;
+            c.height = video.videoHeight || 480;
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(video, 0, 0, c.width, c.height);
+            const img = ctx.getImageData(0, 0, c.width, c.height);
+            const src = new zx.lib.RGBLuminanceSource(img.data, c.width, c.height);
+            const bitmap = new zx.lib.BinaryBitmap(new zx.lib.HybridBinarizer(src));
+            code = zx.reader.decode(bitmap).getText();
+          }
+        } catch { code = null; }
+        if (code) {
+          stopScan();
+          $('#barcodeInput').value = code;
+          lookupBarcode(code);
+          return;
+        }
+      }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  } catch (e) {
+    stopScan();
+    hint.hidden = false;
+    hint.textContent = 'Caméra indisponible : ' + e.message;
+  }
+}
+
+function stopScan() {
+  state.scanStream?.getTracks().forEach((t) => t.stop());
+  state.scanStream = null;
+  $('#scanVideo').hidden = true;
+  $('#scanHint').hidden = true;
+}
+
+/* ── import d'une sauvegarde Sleep as Android (.zip) ou d'un CSV ── */
+$('#csvImport').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  const out = $('#csvResult');
+  if (!file) return;
+  const isZip = /\.zip$/i.test(file.name);
+  out.hidden = false;
+  out.textContent = 'Import en cours…';
+  try {
+    const res = await fetch(`${API}${isZip ? '/api/sleep/import/zip' : '/api/sleep/import/csv'}`, {
+      method: 'POST',
+      headers: { 'Content-Type': isZip ? 'application/zip' : 'text/csv' },
+      body: isZip ? await file.arrayBuffer() : await file.text(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || res.statusText);
+    out.textContent = isZip
+      ? `Archive : ${data.nights ?? 0} nuit(s), ${data.events ?? 0} événement(s) ajouté(s).`
+      : `${data.imported ?? 0} nuit(s) importée(s), ${data.skipped ?? 0} ligne(s) ignorée(s).`;
+    await loadSleep();
+  } catch (err) {
+    out.textContent = `Échec de l’import : ${err.message}`;
+  }
+  e.target.value = '';
+});
+
+/* ── feuille de portion ── */
+const sheet = $('#sheet'), backdrop = $('#sheetBackdrop');
+function closeSheet() { sheet.hidden = true; backdrop.hidden = true; }
+backdrop.addEventListener('click', closeSheet);
+$('#sheetClose').addEventListener('click', closeSheet);
+
+function openPortionSheet(food) {
+  $('#sheetTitle').textContent = food.name;
+  const per100 = food.kcal != null;
+  $('#sheetBody').innerHTML = `
+    <p class="hint">Destination : <b>${MEAL_INFO[state.meal].label}</b> · ${esc(state.day)}</p>
+    <label>Quantité (grammes)</label>
+    <input class="input" id="grams" type="number" inputmode="decimal" value="100" min="1" step="1"/>
+    <p class="hint">${per100 ? `Pour 100 g — ${Math.round(food.kcal)} kcal · P ${food.protein ?? '—'} · G ${food.carbs ?? '—'} · L ${food.fat ?? '—'}` : 'Pas de valeurs nutritionnelles connues.'}</p>
+    <button class="btn" id="confirmAdd">Ajouter au ${MEAL_INFO[state.meal].label.toLowerCase()}</button>`;
+  sheet.hidden = false; backdrop.hidden = false;
+
+  $('#confirmAdd').addEventListener('click', async () => {
+    const grams = Number($('#grams').value) || 100;
+    try {
+      await api('/api/log', {
+        method: 'POST',
+        body: {
+          day: state.day,
+          label: food.name,
+          grams,
+          meal: state.meal,
+          food_id: food.id ?? null,
+          off_code: food.id ? null : (food.code || null),
+        },
+      });
+      closeSheet();
+      $('#foodQuery').value = '';
+      $('#barcodeInput').value = '';
+      $('#searchResults').innerHTML = '';
+      loadFood();
+      toast('Ajouté');
+    } catch (e) { toast(e.message); }
+  });
+}
+
+/* ─────────────── service worker ─────────────── */
+/* ─────────────── ACCUEIL ─────────────── */
+async function loadHome() {
+  const hour = new Date().getHours();
+  $('#homeGreeting').textContent =
+    hour < 6 ? 'Bonne nuit' : hour < 12 ? 'Bonjour' : hour < 18 ? 'Bon après-midi' : 'Bonsoir';
+  $('#homeSub').textContent = new Date().toLocaleDateString('fr-FR', {
+    weekday: 'long', day: 'numeric', month: 'long',
+  });
+
+  try {
+    const [fast, day, nights, weight] = await Promise.all([
+      api('/api/fasting'), api('/api/log'), api('/api/sleep?limit=1'), api('/api/weight?days=90'),
+    ]);
+    $('#statusDot').classList.remove('off');
+
+    // jeûne
+    const cur = fast.current;
+    if (cur) {
+      const h = (Date.now() - new Date(cur.started_at).getTime()) / 3600000;
+      $('#homeFast').textContent = `${h.toFixed(1)} h`;
+      $('#homeFastSub').textContent = `sur ${fast.protocol_hours} h · ${Math.max(0, fast.protocol_hours - h).toFixed(1)} h restantes`;
+      $('#quickFast').textContent = 'Voir le jeûne';
+    } else {
+      $('#homeFast').textContent = '—';
+      $('#homeFastSub').textContent = 'inactif';
+      $('#quickFast').textContent = 'Démarrer un jeûne';
+    }
+
+    // repas
+    $('#homeKcal').textContent = String(Math.round(day.totals.kcal));
+    $('#homeKcalSub').textContent =
+      `kcal · P ${Math.round(day.totals.protein)} · G ${Math.round(day.totals.carbs)} · L ${Math.round(day.totals.fat)}`;
+    $('#homeMacros').innerHTML = miniBars([
+      ['P', day.totals.protein, 150], ['G', day.totals.carbs, 250], ['L', day.totals.fat, 90],
+    ]);
+
+    // sommeil
+    const last = nights[0];
+    if (last) {
+      $('#homeSleep').textContent = fmtMin(last.duration_min);
+      $('#homeSleepSub').textContent =
+        `${frDate(last.night_date)} · profond ${fmtMin(last.deep_min)}`;
+      $('#homeSleepSpark').innerHTML = '';
+    } else {
+      $('#homeSleep').textContent = '—';
+      $('#homeSleepSub').textContent = 'aucune nuit importée';
+    }
+
+    // repères
+    const stats = await api('/api/fasting/stats').catch(() => null);
+    const tiles = [];
+    if (stats) {
+      tiles.push(['Série', `${stats.streak_days} j`, 'consécutifs']);
+      tiles.push(['Record', `${stats.best_streak_days} j`, 'meilleure série']);
+      tiles.push(['Moyenne', `${stats.average_7d} h`, '7 derniers jours']);
+    }
+    if (weight.latest) {
+      tiles.push(['Poids', `${weight.latest.kg} kg`, weight.delta != null ? `${weight.delta > 0 ? '+' : ''}${weight.delta} kg` : 'mesure initiale']);
+    }
+    $('#homeStats').innerHTML = tiles.map(([label, value, sub]) => `
+      <div class="stat"><span class="stat-v">${esc(value)}</span>
+      <span class="stat-l">${esc(label)}</span>
+      <span class="hint" style="font-size:.7rem">${esc(sub)}</span></div>`).join('');
+  } catch (e) {
+    $('#statusDot').classList.add('off');
+    $('#homeSub').textContent = 'Hors ligne — ' + e.message;
+  }
+}
+
+function miniBars(items) {
+  const max = Math.max(...items.map((i) => i[2] || 1));
+  return `<svg viewBox="0 0 120 22" preserveAspectRatio="none" aria-hidden="true">
+    ${items.map(([label, value, target], i) => {
+      const w = Math.max(3, Math.min(1, (value || 0) / (target || 1)) * 34);
+      const x = 2 + i * 40;
+      return `<rect x="${x}" y="4" width="34" height="6" rx="3" fill="rgba(255,255,255,.08)"/>
+              <rect x="${x}" y="4" width="${w.toFixed(1)}" height="6" rx="3" fill="var(--accent)"/>`;
+    }).join('')}
+  </svg>`;
+}
+
+/* ─────────────── PHASES DE JEÛNE ─────────────── */
+const PHASES = [
+  { until: 4, label: 'digestion', note: 'Insuline élevée, glycogène disponible.' },
+  { until: 12, label: 'post-absorptif', note: 'Glycogène en baisse, les graisses commencent à être mobilisées.' },
+  { until: 16, label: 'lipolyse', note: 'Oxydation des graisses majoritaire.' },
+  { until: 24, label: 'cétose', note: 'Corps cétoniques en hausse, appétit souvent plus stable.' },
+  { until: Infinity, label: 'jeûne prolongé', note: 'Au-delà de 24 h : à aborder avec prudence et de l’eau.' },
+];
+
+function phaseFor(hours) {
+  return PHASES.findIndex((p) => hours < p.until);
+}
+
+function renderPhases(current, target) {
+  const bar = $('#phaseBar');
+  let previous = 0;
+  bar.innerHTML = PHASES.map((p) => {
+    const span = (p.until === Infinity ? Math.max(12, target + 4) : p.until) - previous;
+    previous = p.until === Infinity ? previous + span : p.until;
+    return `<span class="phase" data-until="${p.until}" style="flex:${Math.max(1, span)} 1 0"></span>`;
+  }).join('') + `
+    <div class="phase-labels"><span>0 h</span><span>4 h</span><span>12 h</span>
+    <span>16 h</span><span>24 h</span></div>`;
+
+  const hours = current ? (Date.now() - new Date(current.started_at).getTime()) / 3600000 : 0;
+  updatePhaseCursor(hours, target);
+}
+
+function updatePhaseCursor(hours, target) {
+  const idx = phaseFor(hours);
+  const nodes = $$('#phaseBar .phase');
+  if (!nodes.length) return;
+  nodes.forEach((n, i) => {
+    n.classList.toggle('done', i < idx);
+    n.classList.toggle('current', i === idx);
+  });
+  const phase = PHASES[idx];
+  $('#phaseBadge').textContent = hours > 0 ? `${hours.toFixed(1)} h · ${phase.label}` : '—';
+  $('#phaseHint').textContent = hours > 0
+    ? phase.note
+    : 'Démarre un jeûne pour voir la progression.';
+}
+
+/* ─────────────── SÉRIES & POIDS ─────────────── */
+async function loadFastStats() {
+  try {
+    const s = await api('/api/fasting/stats');
+    state.stats = s;
+    const cells = [
+      ['Série', `${s.streak_days} j`, 'jours consécutifs'],
+      ['Record', `${s.longest_hours} h`, 'jeûne le plus long'],
+      ['Moyenne 7 j', `${s.average_7d} h`, 'jeûnes terminés'],
+      ['Total', `${s.sessions}`, 'jeûnes réalisés'],
+    ];
+    $('#fastStats').innerHTML = cells.map(([label, value, sub]) => `
+      <div class="stat"><span class="stat-v">${esc(value)}</span>
+      <span class="stat-l">${esc(label)}</span>
+      <span class="hint" style="font-size:.68rem">${esc(sub)}</span></div>`).join('');
+  } catch { /* silencieux */ }
+}
+
+async function loadWeight() {
+  try {
+    const w = await api('/api/weight?days=120');
+    state.weight = w;
+    const badge = $('#weightDelta');
+    if (w.latest) {
+      badge.textContent = w.delta == null
+        ? `${w.latest.kg} kg`
+        : `${w.delta > 0 ? '+' : ''}${w.delta} kg`;
+      badge.className = 'badge' + (w.delta == null ? '' : w.delta < 0 ? ' ok' : ' off');
+      $('#weightHint').textContent =
+        `${w.points.length} mesure(s) · dernière le ${frDate(w.latest.date)}`;
+    } else {
+      badge.textContent = '—';
+      badge.className = 'badge';
+      $('#weightHint').textContent = 'Aucune mesure enregistrée.';
+    }
+    drawWeight(w.points);
+  } catch { /* silencieux */ }
+}
+
+function drawWeight(points) {
+  const svg = $('#weightSpark');
+  if (!points.length) { svg.innerHTML = ''; return; }
+  const W = 300, H = 64, pad = 8;
+  const values = points.map((p) => p.kg);
+  const min = Math.min(...values), max = Math.max(...values);
+  const span = Math.max(0.4, max - min);
+  const xy = points.map((p, i) => {
+    const x = pad + (i * (W - 2 * pad)) / Math.max(1, points.length - 1);
+    const y = H - pad - ((p.kg - min) / span) * (H - 2 * pad);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  svg.innerHTML = `
+    <polyline points="${xy.join(' ')}" fill="none" stroke="var(--accent)"
+      stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${xy[xy.length - 1].split(',')[0]}" cy="${xy[xy.length - 1].split(',')[1]}"
+      r="3.5" fill="var(--accent)"/>`;
+}
+
+$('#weightSave').addEventListener('click', async () => {
+  const kg = Number($('#weightInput').value);
+  if (!kg || kg < 20 || kg > 400) { toast('Poids invraisemblable'); return; }
+  try {
+    await api('/api/weight', { method: 'POST', body: { kg, day: localDay() } });
+    $('#weightInput').value = '';
+    await loadWeight();
+    toast('Poids enregistré');
+  } catch (e) { toast(e.message); }
+});
+
+/* ─────────────── CONNEXION SOMMEIL ─────────────── */
+async function loadSleepStatus() {
+  try {
+    const s = await api('/api/sleep/status');
+    state.sleepStatus = s;
+    const badge = $('#sleepLinkState');
+    if (s.live) {
+      badge.textContent = 'actif';
+      badge.className = 'badge ok';
+      $('#sleepLinkHint').textContent =
+        `${s.events_48h} événement(s) sur 48 h · ${s.nights} nuit(s) en base`;
+    } else {
+      badge.textContent = s.nights ? 'archive' : 'non connecté';
+      badge.className = 'badge' + (s.nights ? '' : ' off');
+      $('#sleepLinkHint').textContent = s.nights
+        ? `${s.nights} nuit(s) importée(s) · aucune activité récente`
+        : 'Aucun événement reçu. Suis les étapes ci-dessous.';
+    }
+  } catch { /* silencieux */ }
+}
+
+$('#sleepTest').addEventListener('click', async () => {
+  const out = $('#csvResult');
+  out.hidden = false;
+  out.textContent = 'Envoi du test…';
+  try {
+    await api('/api/sleep/webhook', {
+      method: 'POST',
+      body: { event: 'vital_test', value1: new Date().toISOString() },
+    });
+    await loadSleepStatus();
+    out.textContent = 'Test reçu par le serveur — le canal est ouvert.';
+    $('#statusDot').classList.remove('off');
+  } catch (e) {
+    out.textContent = `Échec : ${e.message}`;
+  }
+});
+
+/* ─────────────── actions rapides ─────────────── */
+$$('.tile[data-goto]').forEach((t) => t.addEventListener('click', () => showView(t.dataset.goto)));
+
+$('#quickFast').addEventListener('click', async () => {
+  if (state.fasting?.current) { showView('fast'); return; }
+  try {
+    await api('/api/fasting/start', { method: 'POST', body: {} });
+    toast('Jeûne démarré');
+    loadHome();
+  } catch (e) { toast(e.message); }
+});
+
+$('#quickFood').addEventListener('click', () => {
+  showView('food');
+  setTimeout(() => $('#foodQuery')?.focus(), 250);
+});
+
+$('#quickSleep').addEventListener('click', () => {
+  showView('sleep');
+  setTimeout(() => $('#csvImport')?.click(), 350);
+});
+
+$('#customApply').addEventListener('click', async () => {
+  const hours = Number($('#customHours').value);
+  if (!hours || hours < 8 || hours > 48) { toast('Entre 8 et 48 heures'); return; }
+  try {
+    await api('/api/fasting/protocol', { method: 'POST', body: { protocol_hours: hours } });
+    $('#customHours').value = '';
+    loadFasting();
+    toast(`Objectif : ${hours} h`);
+  } catch (e) { toast(e.message); }
+});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
+/* ─────────────── démarrage ─────────────── */
+showView('home');

@@ -1,0 +1,27 @@
+# Exemple de bloc Caddy pour exposer Vital sur le LAN uniquement.
+#
+# Le TLS est terminé ici, un vhost par nom d'hôte. Un nom absent de cette
+# configuration produit une erreur TLS silencieuse, pas un 404.
+#
+# Le garde par IP source est le modèle par défaut : tout ce qui n'est pas sur
+# le LAN reçoit 403. Un exit node Tailscale fait arriver le trafic distant
+# comme du LAN, donc le même garde autorise l'accès distant sans exposer
+# l'application publiquement.
+
+vital.example.com {
+	# LAN + tailnet uniquement
+	@external not remote_ip 10.0.0.0/24 100.64.0.0/10
+	respond @external 403
+
+	reverse_proxy 10.0.0.10:8097
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Frame-Options "SAMEORIGIN"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer-when-downgrade"
+		# le scan de code-barres a besoin de la caméra sur la même origine
+		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+	}
+}
