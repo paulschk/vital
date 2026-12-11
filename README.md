@@ -182,6 +182,35 @@ The signing certificate's SHA-256 must be published at `/.well-known/assetlinks.
 (`fr.poshaa.vital` / `vital.poshaa.fr`). They are the app's identity, not a secret — change
 both together if you rebuild under your own identity.
 
+## Releases
+
+Pushing a `vX.Y.Z` tag builds, signs and publishes the APK:
+
+```bash
+git tag v1.2.0 && git push origin v1.2.0
+```
+
+`.github/workflows/release.yml` derives `versionCode` from the tag, compiles the TWA
+under `android/`, signs it and attaches `Vital-<version>.apk` to the GitHub Release.
+
+Signing needs three repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret              | Value                              |
+|---------------------|------------------------------------|
+| `KEYSTORE_BASE64`   | `base64 -w0 android.keystore`      |
+| `KEYSTORE_PASSWORD` | the keystore password              |
+| `KEYSTORE_ALIAS`    | `android`                          |
+
+**The signing key must never change.** Android only accepts an update signed with the
+same certificate, and `/.well-known/assetlinks.json` pins its SHA-256 — a new key means a
+new app, not an update.
+
+Without those secrets the workflow still compiles the APK but fails at the end on
+purpose, rather than publishing something uninstallable.
+
+The home screen calls `/api/update` and shows a banner when the latest release is newer
+than the version served by the instance.
+
 ## Deployment notes
 
 - **TLS is terminated by the edge**, one vhost per hostname; a missing block means a
