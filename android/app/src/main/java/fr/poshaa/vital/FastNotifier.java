@@ -161,11 +161,21 @@ public final class FastNotifier {
 
         /* Minuteur vivant à la taille du titre : la vue standard ne sait pas le
            redimensionner, elle le relègue dans l'en-tête. Ici il prend la place
-           du texte « 3 h 40 », qui n'est rafraîchi qu'à la minute. */
+           du texte « 3 h 40 », qui n'est rafraîchi qu'à la minute.
+
+           Chronometer mesure l'écart à une base *monotone*
+           (`SystemClock.elapsedRealtime`), jamais à une heure murale : lui passer
+           l'heure de début du jeûne le fait compter depuis 1970. On translate donc
+           le début dans la même horloge que lui. */
+        long elapsedMs = System.currentTimeMillis() - startMs;
+        if (startMs < 1_600_000_000_000L || elapsedMs < 0L) {
+            elapsedMs = 0L;   // horodatage aberrant : on affiche zéro, pas 57 ans
+        }
+        long monoBase = android.os.SystemClock.elapsedRealtime() - elapsedMs;
         android.widget.RemoteViews views =
                 new android.widget.RemoteViews(ctx.getPackageName(), R.layout.notif_fast);
         views.setTextViewText(R.id.notif_phase, phase + " —");
-        views.setChronometer(R.id.notif_timer, startMs, "%s", true);
+        views.setChronometer(R.id.notif_timer, monoBase, "%s", true);
         views.setTextViewText(R.id.notif_line2, text);
         views.setOnClickPendingIntent(R.id.notif_root, pi);
         b.setCustomContentView(views);
