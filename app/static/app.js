@@ -41,6 +41,11 @@ const localDay = () => {
 };
 
 async function api(path, opts = {}) {
+  // Mode autonome : la même surface d'appels, servie par IndexedDB.
+  if (window.LocalAPI) {
+    const method = (opts.method || 'GET').toUpperCase();
+    return window.LocalAPI.handle(method, path, opts.body || null);
+  }
   const res = await fetch(API + path, {
     headers: { 'Content-Type': 'application/json' },
     ...opts,
@@ -127,7 +132,7 @@ async function loadSleep() {
       $('#sleepSub').textContent = 'Aucune nuit enregistrée pour l’instant.';
       $('#sleepDur').textContent = '—';
       setRing($('#sleepRing'), 0);
-      $('#sleepList').innerHTML = '<li class="empty">En attente du premier webhook</li>';
+      $('#sleepList').innerHTML = `<li class="empty">${window.VITAL_LOCAL ? 'Aucune nuit lue' : 'En attente du premier webhook'}</li>`;
       $('#sleepBars').innerHTML = '';
       return;
     }
@@ -655,7 +660,7 @@ function loadZXing() {
   if (window.ZXing) return Promise.resolve(window.ZXing);
   zxingPromise ||= new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = '/zxing.min.js';
+    s.src = 'zxing.min.js';
     s.onload = () => (window.ZXing ? resolve(window.ZXing) : reject(new Error('bundle vide')));
     s.onerror = () => reject(new Error('décodeur non chargeable'));
     document.head.appendChild(s);
@@ -894,7 +899,13 @@ async function checkUpdate() {
   // Les gestionnaires sont posés avant toute sortie anticipée : un bouton sans
   // handler laisse le tap devenir une sélection de texte.
   let target = `https://github.com/${GITHUB_REPO}/releases/latest`;
+  let apk = null;
   $('#updateLink').onclick = () => {
+    const native = window.VitalNative;
+    if (window.VITAL_LOCAL && apk && native && native.installUpdate) {
+      native.installUpdate(apk);
+      return;
+    }
     const win = window.open(target, '_blank', 'noopener');
     if (!win) location.href = target;
   };
@@ -909,6 +920,7 @@ async function checkUpdate() {
     const dismissed = localStorage.getItem('vital.update.dismissed');
     if (!info.latest || !info.behind || dismissed === String(info.latest)) return;
     target = info.url || target;
+    apk = info.apk_url || null;
     localStorage.setItem('vital.update.pending', String(info.latest));
     $('#updateText').textContent = `Version ${info.latest} disponible — tu utilises la ${info.current}.`;
     card.hidden = false;
@@ -1044,6 +1056,20 @@ async function loadSleepStatus() {
   try {
     const s = await api('/api/sleep/status');
     state.sleepStatus = s;
+    if (window.VITAL_LOCAL) {
+      const badge = $('#sleepLinkState');
+      const hint = $('#sleepLinkHint');
+      if (badge) {
+        badge.textContent = s.nights ? 'local' : 'aucune nuit';
+        badge.className = 'badge' + (s.nights ? ' ok' : ' off');
+      }
+      if (hint) {
+        hint.textContent = s.nights
+          ? `${s.nights} nuit(s) lues dans Sleep as Android, sur cet appareil.`
+          : 'Aucune nuit lue — Sleep as Android est-il installé et synchronisé ?';
+      }
+      return;
+    }
     const badge = $('#sleepLinkState');
     if (s.live) {
       badge.textContent = 'actif';
@@ -1110,7 +1136,7 @@ $('#customApply').addEventListener('click', async () => {
   } catch (e) { toast(e.message); }
 });
 
-if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator && !window.VITAL_LOCAL) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
       .then((reg) => { reg.update().catch(() => {}); })
@@ -1126,6 +1152,29 @@ if ('serviceWorker' in navigator) {
     reloaded = true;
     location.reload();
   });
+}
+
+/* ─────────────── mode autonome ─────────────── */
+/* Sans serveur : ni push (VAPID), ni webhook, ni import côté serveur.
+   Les nuits viennent du content provider, les rappels d'alarmes locales. */
+if (window.VITAL_LOCAL) {
+  const hide = (sel) => { const el = document.querySelector(sel); if (el) el.hidden = true; };
+  hide('#pushCard');
+  hide('#copyHook');
+  hide('#sleepTest');
+  hide('#hookUrl');
+  hide('#csvImport');
+  hide('label[for="csvImport"]');
+  const steps = document.querySelector('#sleepConnect .steps');
+  if (steps) steps.hidden = true;
+
+  /* Les exports sont produits par le serveur : sans lui, ils n'existent pas. */
+  document.querySelectorAll('a[href^="/api/"]').forEach((a) => { a.hidden = true; });
+
+  const badge = $('#sleepLinkState');
+  if (badge) { badge.textContent = 'local'; badge.className = 'badge ok'; }
+  const hint = $('#sleepLinkHint');
+  if (hint) hint.textContent = 'Nuits lues directement dans Sleep as Android, sur ce téléphone.';
 }
 
 /* ─────────────── démarrage ─────────────── */

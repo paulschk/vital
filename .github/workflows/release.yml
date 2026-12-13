@@ -55,7 +55,10 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
+          # L'interface est copiée depuis app/static par la tâche syncAssets.
+          test -f ../app/static/index.html
           ./gradlew assembleRelease --no-daemon --console=plain
+          unzip -l app/build/outputs/apk/release/app-release-unsigned.apk | grep -c "assets/"
 
       - name: Préparer la signature
         id: keystore
@@ -94,7 +97,11 @@ jobs:
           name: Vital ${{ steps.version.outputs.name }}
           generate_release_notes: true
           body: |
-            Application Android (Trusted Web Activity) pour Vital ${{ steps.version.outputs.name }}.
+            Application Android autonome pour Vital ${{ steps.version.outputs.name }}.
+
+            Tout fonctionne sur le téléphone : les données restent dans l'application,
+            aucun serveur n'est nécessaire. Les nuits de sommeil sont lues directement
+            dans Sleep as Android via son content provider.
 
             **Installation** : télécharge l'APK ci-dessous. Android proposera la mise à jour
             par-dessus l'installation existante — la signature est identique, donc tes données

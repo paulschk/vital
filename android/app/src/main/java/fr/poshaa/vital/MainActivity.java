@@ -1,0 +1,177 @@
+package fr.poshaa.vital;
+
+import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.Bundle;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import androidx.webkit.WebViewAssetLoader;
+import android.Manifest;
+import android.content.pm.PackageManager;
+
+public class MainActivity extends Activity {
+
+    public static final String CHANNEL_FAST = "vital_fast";
+    public static final String PREFS = "vital";
+    public static final String KEY_TARGET = "fast_target";
+    public static final String KEY_TITLE = "fast_title";
+    public static final String KEY_BODY = "fast_body";
+
+    private WebView web;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        createChannel(this);
+
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
+
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        // Les assets sont servis sur une origine https locale : IndexedDB et
+        // localStorage y sont fiables, contrairement à file://.
+        final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return loader.shouldInterceptRequest(request.getUrl());
+            }
+        });
+        web.setBackgroundColor(0xFF0B0C10);
+
+        web.addJavascriptInterface(new SleepBridge(this), "VitalSaa");
+        web.addJavascriptInterface(new NativeBridge(this), "VitalNative");
+
+        setContentView(web);
+        web.loadUrl("https://appassets.androidplatform.net/assets/index.html?local=1");
+    }
+
+    static void createChannel(Context ctx) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        if (nm.getNotificationChannel(CHANNEL_FAST) != null) return;
+        NotificationChannel ch = new NotificationChannel(
+                CHANNEL_FAST, "Suivi du jeûne", NotificationManager.IMPORTANCE_DEFAULT);
+        ch.setDescription("Fin de jeûne et fenêtre alimentaire");
+        nm.createNotificationChannel(ch);
+    }
+
+    /** Programme l'alarme de fin de jeûne et mémorise l'état pour le redémarrage. */
+    static void schedule(Context ctx, long targetMs, String title, String body) {
+        SharedPreferences p = ctx.getSharedPreferences(PREFS, MODE_PRIVATE);
+        p.edit().putLong(KEY_TARGET, targetMs)
+                .putString(KEY_TITLE, title)
+                .putString(KEY_BODY, body).apply();
+
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        PendingIntent pi = pending(ctx, title, body);
+        try {
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetMs, pi);
+            } else if (Build.VERSION.SDK_INT >= 23) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetMs, pi);
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, targetMs, pi);
+            }
+        } catch (SecurityException e) {
+            am.set(AlarmManager.RTC_WAKEUP, targetMs, pi);
+        }
+    }
+
+    static PendingIntent pending(Context ctx, String title, String body) {
+        Intent i = new Intent(ctx, FastAlarmReceiver.class)
+                .putExtra(KEY_TITLE, title)
+                .putExtra(KEY_BODY, body);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getBroadcast(ctx, 1, i, flags);
+    }
+
+    static void cancel(Context ctx) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am != null) am.cancel(pending(ctx, "", ""));
+        ctx.getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_TARGET).apply();
+    }
+
+    /** Pont exposé à la page sous le nom `VitalNative`. */
+    static class NativeBridge {
+        private final Context ctx;
+
+        NativeBridge(Context ctx) { this.ctx = ctx; }
+
+        @JavascriptInterface
+        public String appVersion() {
+            try {
+                return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName;
+            } catch (Exception e) {
+                return "0";
+            }
+        }
+
+        @JavascriptInterface
+        public void scheduleFast(String targetMs, String title, String body) {
+            long t;
+            try { t = Long.parseLong(targetMs); } catch (NumberFormatException e) { return; }
+            if (t <= System.currentTimeMillis()) { cancel(ctx); return; }
+            schedule(ctx, t, title, body);
+        }
+
+        @JavascriptInterface
+        public void cancelFast() { cancel(ctx); }
+
+        @JavascriptInterface
+        public void openUrl(String url) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+            } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void installUpdate(String url) {
+            UpdateInstaller.downloadAndInstall(ctx, url);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
+}

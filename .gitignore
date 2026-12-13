@@ -23,3 +23,6 @@ __pycache__/
 *.zip
 shot-*.png
 .DS_Store
+
+# Assets générés depuis app/static au build
+android/app/src/main/assets/

@@ -6,9 +6,9 @@
 <meta name="theme-color" content="#0b0c10"/>
 <meta name="description" content="Vital — jeûne intermittent, nutrition et sommeil, auto-hébergé."/>
 <title>Vital</title>
-<link rel="manifest" href="/manifest.webmanifest"/>
-<link rel="stylesheet" href="/style.css?v=15"/>
-<link rel="icon" href="/icon.svg" type="image/svg+xml"/>
+<link rel="manifest" href="manifest.webmanifest"/>
+<link rel="stylesheet" href="style.css?v=16"/>
+<link rel="icon" href="icon.svg" type="image/svg+xml"/>
 </head>
 <body>
 
@@ -156,7 +156,7 @@
       <p class="hint" id="weightHint">Aucune mesure enregistrée.</p>
     </div>
 
-    <div class="card">
+    <div class="card" id="pushCard">
       <div class="card-head"><h2>Notifications</h2></div>
       <p class="hint">Une alerte à mi-parcours, une autre à l’objectif atteint.</p>
       <div class="links">
@@ -313,6 +313,8 @@
   <div class="sheet-body" id="sheetBody"></div>
 </div>
 
-<script src="/app.js?v=15"></script>
+<script src="seed-foods.js"></script>
+<script src="local.js"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

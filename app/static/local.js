@@ -1,0 +1,523 @@
+/* Vita local — couche de données autonome.
+ *
+ * Implémente côté navigateur/WebView le même contrat que l'API FastAPI, pour
+ * que l'application fonctionne sans serveur. Les données vivent dans IndexedDB,
+ * sur l'appareil. Rien ne sort de la machine sauf demande explicite.
+ *
+ * Chargé avant app.js ; expose `window.LocalAPI`.
+ */
+(function () {
+  'use strict';
+
+  // Mode autonome uniquement : depuis l'APK (file://) ou explicitement demandé.
+  // La version hébergée continue de parler au serveur.
+  const localMode = /^file:$/.test(location.protocol) ||
+    /(?:^|[?&])local=1(?:&|$)/.test(location.search);
+  if (!localMode) return;
+
+  const DB_NAME = 'vital';
+  const DB_VERSION = 1;
+  const STORES = ['fasting', 'food_log', 'foods', 'weight', 'sleep_nights', 'settings'];
+
+  let dbPromise = null;
+
+  function openDb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('fasting')) {
+          const s = db.createObjectStore('fasting', { keyPath: 'id', autoIncrement: true });
+          s.createIndex('ended_at', 'ended_at');
+        }
+        if (!db.objectStoreNames.contains('food_log')) {
+          const s = db.createObjectStore('food_log', { keyPath: 'id', autoIncrement: true });
+          s.createIndex('day', 'day');
+        }
+        if (!db.objectStoreNames.contains('foods')) {
+          const s = db.createObjectStore('foods', { keyPath: 'id', autoIncrement: true });
+          s.createIndex('name', 'name');
+        }
+        if (!db.objectStoreNames.contains('weight')) db.createObjectStore('weight', { keyPath: 'day' });
+        if (!db.objectStoreNames.contains('sleep_nights')) db.createObjectStore('sleep_nights', { keyPath: 'night_date' });
+        if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'k' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return dbPromise;
+  }
+
+  async function tx(store, mode, fn) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const t = db.transaction(store, mode);
+      const os = t.objectStore(store);
+      let out;
+      try {
+        out = fn(os);
+      } catch (e) {
+        reject(e);
+        return;
+      }
+      t.oncomplete = () => resolve(out && out.__req ? out.__req.result : out);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
+    });
+  }
+
+  const wrap = (req) => ({ __req: req });
+  const all = (store) => tx(store, 'readonly', (os) => wrap(os.getAll()));
+  const get = (store, key) => tx(store, 'readonly', (os) => wrap(os.get(key)));
+  const put = (store, value) => tx(store, 'readwrite', (os) => wrap(os.put(value)));
+  const del = (store, key) => tx(store, 'readwrite', (os) => wrap(os.delete(key)));
+
+  /* ─────────────── dates ─────────────── */
+  const pad = (n) => String(Math.floor(Math.abs(n))).padStart(2, '0');
+
+  function localISO(d = new Date()) {
+    const off = -d.getTimezoneOffset();
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
+      `T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` +
+      `${off >= 0 ? '+' : '-'}${pad(off / 60)}:${pad(off % 60)}`;
+  }
+
+  const dayOf = (d = new Date()) =>
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+  const round1 = (n) => Math.round(n * 10) / 10;
+
+  /* ─────────────── réglages ─────────────── */
+  async function setting(k, fallback) {
+    const row = await get('settings', k);
+    return row ? row.v : fallback;
+  }
+
+  async function setSetting(k, v) {
+    await put('settings', { k, v });
+  }
+
+  const PROTOCOLS = [14, 16, 18, 20, 24];
+  const protocolHours = async () => Number(await setting('fasting_protocol', 16)) || 16;
+
+  /* ─────────────── aliments ─────────────── */
+  let seeded = false;
+
+  async function seedFoods() {
+    if (seeded) return;
+    seeded = true;
+    const rows = window.SEED_FOODS || [];
+    const existing = await all('foods');
+    if (existing.length >= rows.length) return;
+    const names = new Set(existing.map((f) => (f.name || '').toLowerCase()));
+    for (const f of rows) {
+      if (names.has(f.name.toLowerCase())) continue;
+      await put('foods', {
+        name: f.name, brand: null, barcode: null,
+        kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, fiber: f.fiber,
+        source: 'local',
+      });
+    }
+  }
+
+  async function searchFoods(q, limit) {
+    await seedFoods();
+    const term = (q || '').trim().toLowerCase();
+    const rows = await all('foods');
+    const hits = term
+      ? rows.filter((f) => (f.name || '').toLowerCase().includes(term) ||
+        (f.brand || '').toLowerCase().includes(term))
+      : rows;
+    hits.sort((a, b) => (a.name || '').length - (b.name || '').length);
+    return hits.slice(0, limit || 30).map((f) => ({ ...f, source: f.source || 'local' }));
+  }
+
+  /* ─────────────── jeûne ─────────────── */
+  async function fastingRows() {
+    const rows = await all('fasting');
+    return rows.sort((a, b) => String(a.started_at).localeCompare(String(b.started_at)));
+  }
+
+  async function currentFast() {
+    const rows = await all('fasting');
+    const open = rows.filter((f) => !f.ended_at);
+    return open.length ? open.sort((a, b) => b.id - a.id)[0] : null;
+  }
+
+  async function fastingState() {
+    const proto = await protocolHours();
+    const rows = await all('fasting');
+    const current = rows.filter((s) => !s.ended_at).sort((a, b) => b.id - a.id)[0] || null;
+    const history = rows.filter((s) => s.ended_at)
+      .sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)))
+      .slice(0, 20);
+    return { protocol_hours: proto, protocols: PROTOCOLS, current: current || null, history };
+  }
+
+  async function fastingStats() {
+    const rows = (await all('fasting')).filter((r) => r.ended_at);
+    const durations = [];
+    const days = new Set();
+    const week = [];
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const weekAgo = new Date(today.getTime() - 7 * 864e5);
+
+    for (const r of rows) {
+      const start = new Date(r.started_at);
+      const end = new Date(r.ended_at);
+      if (isNaN(start) || isNaN(end)) continue;
+      const hours = (end - start) / 36e5;
+      if (hours <= 0) continue;
+      durations.push(hours);
+      const endDay = new Date(end); endDay.setHours(0, 0, 0, 0);
+      days.add(dayOf(endDay));
+      if (endDay >= weekAgo && endDay <= today) week.push(hours);
+    }
+
+    let cursor = new Date(today);
+    if (!days.has(dayOf(cursor))) cursor = new Date(today.getTime() - 864e5);
+    let streak = 0;
+    while (days.has(dayOf(cursor))) { streak += 1; cursor = new Date(cursor.getTime() - 864e5); }
+
+    let best = 0, run = 0, previous = null;
+    for (const d of [...days].sort()) {
+      const cur = new Date(d + 'T00:00:00');
+      run = previous && (cur - previous) === 864e5 ? run + 1 : 1;
+      best = Math.max(best, run);
+      previous = cur;
+    }
+
+    const sum = durations.reduce((a, b) => a + b, 0);
+    return {
+      sessions: durations.length,
+      total_hours: round1(sum),
+      longest_hours: durations.length ? round1(Math.max(...durations)) : 0,
+      average_hours: durations.length ? round1(sum / durations.length) : 0,
+      average_7d: week.length ? round1(week.reduce((a, b) => a + b, 0) / week.length) : 0,
+      streak_days: streak,
+      best_streak_days: best,
+      current: await currentFast(),
+    };
+  }
+
+  /* Planifie la notification de fin de jeûne (ou l'annule). */
+  async function syncFastNotification() {
+    const bridge = window.VitalNative;
+    if (!bridge || !bridge.scheduleFast) return;
+    try {
+      const cur = await currentFast();
+      if (!cur) { if (bridge.cancelFast) bridge.cancelFast(); return; }
+      const start = new Date(cur.started_at).getTime();
+      const target = start + (Number(cur.protocol_hours) || 16) * 36e5;
+      const winAt = target;
+      if (target <= Date.now()) { if (bridge.cancelFast) bridge.cancelFast(); return; }
+      bridge.scheduleFast(
+        String(winAt),
+        'Jeûne terminé',
+        `Objectif de ${Number(cur.protocol_hours) || 16} h atteint — fenêtre alimentaire ouverte.`,
+      );
+    } catch (e) { /* le pont ne doit jamais casser l'UI */ }
+  }
+
+  /* ─────────────── journal ─────────────── */
+  async function logDay(day) {
+    const d = day || dayOf();
+    const rows = (await all('food_log')).filter((e) => e.day === d)
+      .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+    const totals = { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
+    for (const e of rows) for (const k of Object.keys(totals)) totals[k] += Number(e[k]) || 0;
+    for (const k of Object.keys(totals)) totals[k] = round1(totals[k]);
+    return { day: d, entries: rows, totals };
+  }
+
+  /* ─────────────── sommeil ─────────────── */
+  let sleepSynced = false;
+
+  async function syncSleep(force) {
+    if (sleepSynced && !force) return;
+    sleepSynced = true;
+    const bridge = window.VitalSaa;
+    if (!bridge || !bridge.list) return;
+    let raw = [];
+    try {
+      const since = Date.now() - 400 * 864e5;
+      const payload = bridge.list(String(since));
+      raw = JSON.parse(payload || '[]');
+    } catch (e) { return; }
+
+    for (const r of raw) {
+      if (!r || !r.start || !r.to) continue;
+      const start = new Date(Number(r.start));
+      const end = new Date(Number(r.to));
+      if (isNaN(start) || isNaN(end) || end <= start) continue;
+      const nightDate = dayOf(end);
+      const duration = Math.round((end - start) / 60000);
+      const eff = r.efficiency != null
+        ? Number(r.efficiency)
+        : (typeof r.quality === 'number' && r.quality <= 1 ? Math.round(r.quality * 100) : null);
+      await put('sleep_nights', {
+        night_date: nightDate,
+        started_at: localISO(start),
+        ended_at: localISO(end),
+        duration_min: duration,
+        deep_min: r.deepMin != null ? Number(r.deepMin) : null,
+        light_min: r.lightMin != null ? Number(r.lightMin) : null,
+        rem_min: r.remMin != null ? Number(r.remMin) : null,
+        awake_min: r.awakeMin != null ? Number(r.awakeMin) : null,
+        efficiency: eff,
+        hr_avg: r.hrAvg != null ? Number(r.hrAvg) : null,
+        comment: r.comment || null,
+        quality: typeof r.quality === 'number' ? Number(r.quality) : null,
+        noise: r.noise != null ? Number(r.noise) : null,
+        raw_json: null,
+      });
+    }
+  }
+
+  async function sleepList(limit) {
+    await syncSleep();
+    const rows = (await all('sleep_nights'))
+      .sort((a, b) => String(b.night_date).localeCompare(String(a.night_date)));
+    return rows.slice(0, limit || 30);
+  }
+
+  async function sleepStats(days) {
+    await syncSleep();
+    const span = days || 14;
+    const since = dayOf(new Date(Date.now() - span * 864e5));
+    const rows = (await all('sleep_nights')).filter((r) => r.night_date >= since)
+      .sort((a, b) => String(a.night_date).localeCompare(String(b.night_date)));
+    if (!rows.length) {
+      return { nights: 0, avg_duration: null, avg_efficiency: null, avg_deep: null, avg_rem: null, series: [] };
+    }
+    const n = rows.length;
+    const effs = rows.filter((r) => r.efficiency != null).map((r) => r.efficiency);
+    return {
+      nights: n,
+      avg_duration: Math.round(rows.reduce((a, r) => a + (r.duration_min || 0), 0) / n),
+      avg_efficiency: effs.length ? round1(effs.reduce((a, b) => a + b, 0) / effs.length) : null,
+      avg_deep: Math.round(rows.reduce((a, r) => a + (r.deep_min || 0), 0) / n) || null,
+      avg_rem: Math.round(rows.reduce((a, r) => a + (r.rem_min || 0), 0) / n) || null,
+      series: rows,
+    };
+  }
+
+  async function sleepStatus() {
+    await syncSleep();
+    const rows = await all('sleep_nights');
+    const last = rows.map((r) => r.night_date).sort().pop() || null;
+    return {
+      last_event_at: null,
+      events_48h: 0,
+      last_night: last,
+      nights: rows.length,
+      live: false,
+      local: true,
+    };
+  }
+
+  async function sleepNight(date) {
+    await syncSleep();
+    const night = await get('sleep_nights', date);
+    if (!night) throw new Error('nuit inconnue');
+    return {
+      night,
+      segments: [],
+      stage_minutes: { deep: night.deep_min || 0, light: night.light_min || 0, rem: night.rem_min || 0, awake: night.awake_min || 0 },
+      sensors: { hr: null, spo2: null },
+      extra: {
+        rating: night.quality,
+        noise: night.noise,
+        tags: [],
+        timezone: null,
+      },
+      events: [],
+    };
+  }
+
+  /* ─────────────── poids ─────────────── */
+  async function weightList(days) {
+    const span = days || 365;
+    const since = dayOf(new Date(Date.now() - span * 864e5));
+    const rows = (await all('weight')).filter((p) => p.day >= since)
+      .sort((a, b) => String(a.day).localeCompare(String(b.day)));
+    const points = rows.map((p) => ({ date: p.day, kg: p.kg }));
+    return {
+      points,
+      latest: points.length ? points[points.length - 1] : null,
+      start: points.length ? points[0] : null,
+      delta: points.length >= 2 ? round1(points[points.length - 1].kg - points[0].kg) : null,
+    };
+  }
+
+  /* ─────────────── répartition ─────────────── */
+  function err(status, message) {
+    const e = new Error(message);
+    e.status = status;
+    return e;
+  }
+
+  const routes = [];
+  const route = (method, pattern, fn) => routes.push({ method, pattern, fn });
+
+  route('GET', /^\/api\/health$/, async () => ({
+    ok: true, time: localISO(), version: 'local', db: 'indexeddb',
+  }));
+
+  /* jeûne */
+  route('GET', /^\/api\/fasting$/, fastingState);
+  route('GET', /^\/api\/fasting\/stats$/, fastingStats);
+  route('POST', /^\/api\/fasting\/start$/, async (m, q, body) => {
+    const open = await currentFast();
+    if (open) throw err(409, 'Un jeûne est déjà en cours');
+    const proto = Number(body.protocol_hours) || (await protocolHours());
+    await put('fasting', {
+      started_at: body.started_at ? localISO(new Date(body.started_at)) : localISO(),
+      ended_at: null, protocol_hours: proto, note: body.note || null,
+    });
+    await syncFastNotification();
+    return { ok: true };
+  });
+  route('POST', /^\/api\/fasting\/stop$/, async () => {
+    const open = await currentFast();
+    if (!open) throw err(409, 'Aucun jeûne en cours');
+    open.ended_at = localISO();
+    await put('fasting', open);
+    await syncFastNotification();
+    return { ok: true };
+  });
+  route('POST', /^\/api\/fasting\/protocol$/, async (m, q, body) => {
+    const h = Number(body.protocol_hours);
+    if (!(h >= 4 && h <= 48)) throw err(400, 'objectif attendu entre 4 et 48 heures');
+    await setSetting('fasting_protocol', h);
+    await syncFastNotification();
+    return { ok: true, protocol_hours: h };
+  });
+  route('PATCH', /^\/api\/fasting\/(\d+)$/, async (m, q, body, groups) => {
+    const id = Number(groups[0]);
+    const row = await get('fasting', id);
+    if (!row) throw err(404, 'jeûne inconnu');
+    if (body.started_at) row.started_at = localISO(new Date(body.started_at));
+    if (body.ended_at) row.ended_at = localISO(new Date(body.ended_at));
+    if (body.note !== undefined) row.note = body.note;
+    await put('fasting', row);
+    await syncFastNotification();
+    return { ok: true };
+  });
+  route('DELETE', /^\/api\/fasting\/(\d+)$/, async (m, q, body, groups) => {
+    await del('fasting', Number(groups[0]));
+    await syncFastNotification();
+    return { ok: true };
+  });
+
+  /* aliments */
+  route('GET', /^\/api\/foods$/, async (m, q) => searchFoods(q.get('q') || '', Number(q.get('limit')) || 30));
+  route('GET', /^\/api\/foods\/search$/, async (m, q) =>
+    searchFoods(q.get('q') || '', Number(q.get('limit')) || 20));
+  route('GET', /^\/api\/foods\/barcode\/([^/]+)$/, async (m, q, body, groups) => {
+    const rows = await all('foods');
+    const hit = rows.find((f) => f.barcode === decodeURIComponent(groups[0]));
+    if (!hit) throw err(404, 'code-barres inconnu hors ligne');
+    return hit;
+  });
+  route('POST', /^\/api\/foods$/, async (m, q, body) => {
+    const row = {
+      name: body.name, brand: body.brand || null, barcode: body.barcode || null,
+      kcal: body.kcal, protein: body.protein, carbs: body.carbs, fat: body.fat,
+      fiber: body.fiber, source: 'local',
+    };
+    await put('foods', row);
+    return { ok: true, ...row };
+  });
+
+  /* journal */
+  route('GET', /^\/api\/log$/, async (m, q) => logDay(q.get('day')));
+  route('POST', /^\/api\/log$/, async (m, q, body) => {
+    const day = body.day || dayOf();
+    const grams = Number(body.grams) || 100;
+    let kcal = body.kcal, protein = body.protein, carbs = body.carbs, fat = body.fat, fiber = body.fiber;
+    if (body.food_id != null && kcal == null) {
+      const f = await get('foods', Number(body.food_id));
+      if (!f) throw err(404, 'Aliment inconnu');
+      const k = grams / 100;
+      kcal = (f.kcal || 0) * k; protein = (f.protein || 0) * k;
+      carbs = (f.carbs || 0) * k; fat = (f.fat || 0) * k; fiber = (f.fiber || 0) * k;
+    }
+    if (kcal == null) throw err(400, 'macros ou aliment requis');
+    const meal = ['breakfast', 'lunch', 'dinner', 'snack'].includes(String(body.meal || '').toLowerCase())
+      ? String(body.meal).toLowerCase() : 'snack';
+    await put('food_log', {
+      day, ts: localISO(), label: body.label || 'Aliment',
+      food_id: body.food_id ?? null, grams, meal,
+      kcal: Number(kcal), protein: Number(protein) || 0, carbs: Number(carbs) || 0,
+      fat: Number(fat) || 0, fiber: Number(fiber) || 0,
+    });
+    return { ok: true, meal };
+  });
+  route('DELETE', /^\/api\/log\/(\d+)$/, async (m, q, body, groups) => {
+    await del('food_log', Number(groups[0]));
+    return { ok: true };
+  });
+
+  /* poids */
+  route('GET', /^\/api\/weight$/, async (m, q) => weightList(Number(q.get('days')) || 365));
+  route('POST', /^\/api\/weight$/, async (m, q, body) => {
+    const day = body.day || dayOf();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw err(400, 'date attendue au format YYYY-MM-DD');
+    if (!(body.kg >= 20 && body.kg <= 400)) throw err(400, 'poids invraisemblable');
+    await put('weight', { day, kg: round1(Number(body.kg)), note: body.note || null });
+    return { ok: true, day, weight: body.kg };
+  });
+  route('DELETE', /^\/api\/weight\/([^/]+)$/, async (m, q, body, groups) => {
+    await del('weight', decodeURIComponent(groups[0]));
+    return { ok: true };
+  });
+
+  /* sommeil */
+  route('GET', /^\/api\/sleep$/, async (m, q) => sleepList(Number(q.get('limit')) || 30));
+  route('GET', /^\/api\/sleep\/stats$/, async (m, q) => sleepStats(Number(q.get('days')) || 14));
+  route('GET', /^\/api\/sleep\/status$/, sleepStatus);
+  route('GET', /^\/api\/sleep\/night\/([^/]+)$/, async (m, q, body, groups) =>
+    sleepNight(decodeURIComponent(groups[0])));
+
+  /* mise à jour : interrogée directement depuis GitHub, sans serveur */
+  route('GET', /^\/api\/update$/, async () => {
+    const current = (window.VitalNative && window.VitalNative.appVersion)
+      ? String(window.VitalNative.appVersion()) : 'local';
+    try {
+      const r = await fetch(`https://api.github.com/repos/${window.GITHUB_REPO || 'paulschk/vital'}/releases/latest`,
+        { headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error(String(r.status));
+      const rel = await r.json();
+      const latest = String(rel.tag_name || '').replace(/^v/, '') || null;
+      const asset = (rel.assets || []).find((a) => /\.apk$/i.test(a.name));
+      return {
+        latest,
+        url: asset ? asset.browser_download_url : rel.html_url,
+        apk_url: asset ? asset.browser_download_url : null,
+        published_at: rel.published_at || null,
+        current,
+        behind: !!(latest && latest !== current),
+        local: true,
+      };
+    } catch (e) {
+      return { latest: null, url: null, published_at: null, current, behind: false, local: true };
+    }
+  });
+
+  async function handle(method, path, body) {
+    const url = new URL(path, 'http://local.invalid');
+    const q = url.searchParams;
+    for (const r of routes) {
+      if (r.method !== method) continue;
+      const m = r.pattern.exec(url.pathname);
+      if (!m) continue;
+      return r.fn(method, q, body || {}, m.slice(1));
+    }
+    throw err(404, `route locale inconnue : ${method} ${url.pathname}`);
+  }
+
+  window.LocalAPI = { handle, syncFastNotification, syncSleep };
+  window.VITAL_LOCAL = true;
+})();
