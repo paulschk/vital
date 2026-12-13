@@ -1235,6 +1235,7 @@ async function renderSettings() {
       <div class="links">
         <button class="btn ghost" data-act="sleep-perm">Autoriser l’accès</button>
         <button class="btn ghost" data-act="sleep-sync">Relire les nuits</button>
+        <button class="btn ghost" data-act="sleep-diag">Diagnostic</button>
       </div>
       <p class="hint" id="settingsSleep" hidden></p>
     </div>` : ''}
@@ -1289,6 +1290,13 @@ async function renderSettings() {
         const out = $('#settingsSleep');
         out.hidden = false;
         out.textContent = s.error ? `Échec : ${s.error}` : `${s.nights} nuit(s) lues.`;
+      }
+      if (act === 'sleep-diag') {
+        const d = await window.LocalAPI.sleepDiagnostics();
+        const out = $('#settingsSleep');
+        out.hidden = false;
+        out.textContent = `phases décodées : ${d.phasesDecoded} · nuits : ${d.rows} · `
+          + `colonnes : ${(d.columns || []).join(', ') || '—'} · extrait : ${String(d.sample).slice(0, 180)}`;
       }
     } catch (e) { toast(e.message); }
   });

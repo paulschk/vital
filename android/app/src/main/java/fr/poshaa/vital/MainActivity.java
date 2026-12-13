@@ -18,6 +18,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import androidx.webkit.WebViewAssetLoader;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import android.Manifest;
 import android.content.pm.PackageManager;
 
@@ -76,6 +78,17 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new NativeBridge(this), "VitalNative");
 
         setContentView(web);
+
+        // Android 15+ (targetSdk 35/36) impose l'affichage bord à bout : sans
+        // insets, la barre d'onglets passe SOUS la barre de navigation système et
+        // semble disparaître. On réserve l'espace des barres sur la WebView.
+        ViewCompat.setOnApplyWindowInsetsListener(web, (v, insets) -> {
+            androidx.core.graphics.Insets bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+
         web.loadUrl("https://appassets.androidplatform.net/assets/index.html?local=1");
     }
 

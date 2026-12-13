@@ -278,8 +278,11 @@ code.url{
 .tabbar{
   position:fixed;left:0;right:0;bottom:0;z-index:60;
   height:calc(var(--tab-h) + var(--safe-b));padding-bottom:var(--safe-b);
-  display:flex;background:rgba(11,12,16,.92);
-  backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2);
+  display:flex;background:#0b0c10;
+  /* Un backdrop-filter sur un élément fixed clignote ou se détache dans le
+     WebView Android : fond opaque et couche de composition dédiée. */
+  transform:translateZ(0);-webkit-transform:translateZ(0);
+  will-change:transform;
   border-top:1px solid var(--border);
 }
 .tab{

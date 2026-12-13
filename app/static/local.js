@@ -231,6 +231,57 @@
     return { day: d, entries: rows, totals };
   }
 
+  /* ─────────────── décodage des phases ─────────────── */
+  /* Sleep as Android horodate ses transitions dans la colonne `events` :
+     DEEP_START / DEEP_END / LIGHT_START / REM_START / AWAKE_START… On accepte
+     les variantes d'écriture (séparateur -, _, espace) et les timestamps en
+     secondes comme en millisecondes. */
+  const PHASE_EVENT_RE = /(DEEP|LIGHT|REM|AWAKE|BROKEN)[\s_-]+(START|END)\D{0,4}(\d{10,13})/gi;
+
+  function decodePhaseEvents(raw) {
+    if (!raw || typeof raw !== 'string') return [];
+    const out = [];
+    let m;
+    PHASE_EVENT_RE.lastIndex = 0;
+    while ((m = PHASE_EVENT_RE.exec(raw)) !== null) {
+      let ts = Number(m[3]);
+      if (ts < 1e11) ts *= 1000;          // secondes → millisecondes
+      out.push({ phase: m[1].toLowerCase(), edge: m[2].toUpperCase(), at: ts });
+    }
+    out.sort((a, b) => a.at - b.at);
+    return out;
+  }
+
+  /** Transforme les transitions en segments continus. */
+  function buildSegments(events, start, end) {
+    if (!events.length) return [];
+    const open = {};
+    const segs = [];
+    for (const e of events) {
+      if (e.edge === 'START') {
+        open[e.phase] = e.at;
+      } else if (open[e.phase] != null) {
+        const from = open[e.phase];
+        delete open[e.phase];
+        if (e.at > from) segs.push({ from, to: e.at, stage: e.phase });
+      }
+    }
+    for (const [phase, from] of Object.entries(open)) {
+      if (end > from) segs.push({ from, to: end, stage: phase });
+    }
+    segs.sort((a, b) => a.from - b.from);
+    return segs.filter((s) => s.stage !== 'broken');
+  }
+
+  function minutesByStage(segs) {
+    const out = { deep: 0, light: 0, rem: 0, awake: 0 };
+    for (const s of segs) {
+      if (out[s.stage] == null) continue;
+      out[s.stage] += Math.round((s.to - s.from) / 60000);
+    }
+    return out;
+  }
+
   /* ─────────────── sommeil ─────────────── */
   let sleepSynced = false;
   let sleepError = null;
@@ -261,28 +312,46 @@
 
     for (const r of raw) {
       if (!r || !r.start || !r.to) continue;
-      const start = new Date(Number(r.start));
-      const end = new Date(Number(r.to));
-      if (isNaN(start) || isNaN(end) || end <= start) continue;
+      const startMs = Number(r.start);
+      const endMs = Number(r.to);
+      if (!isFinite(startMs) || !isFinite(endMs) || endMs <= startMs) continue;
+
+      const start = new Date(startMs);
+      const end = new Date(endMs);
       const nightDate = dayOf(end);
-      const duration = Math.round((end - start) / 60000);
+      const duration = Math.round((endMs - startMs) / 60000);
+
+      // Phases : la colonne `events` d'abord, puis `recordFullData` en secours
+      // (certaines versions y sérialisent le même flux).
+      let events = decodePhaseEvents(r.events);
+      if (!events.length && typeof r.recordFullData === 'string') {
+        events = decodePhaseEvents(r.recordFullData);
+      }
+      const segments = buildSegments(events, startMs, endMs);
+      const stages = minutesByStage(segments);
+
       const eff = r.efficiency != null
         ? Number(r.efficiency)
         : (typeof r.quality === 'number' && r.quality <= 1 ? Math.round(r.quality * 100) : null);
+
       await put('sleep_nights', {
         night_date: nightDate,
         started_at: localISO(start),
         ended_at: localISO(end),
         duration_min: duration,
-        deep_min: r.deepMin != null ? Number(r.deepMin) : null,
-        light_min: r.lightMin != null ? Number(r.lightMin) : null,
-        rem_min: r.remMin != null ? Number(r.remMin) : null,
-        awake_min: r.awakeMin != null ? Number(r.awakeMin) : null,
+        deep_min: segments.length ? stages.deep : null,
+        light_min: segments.length ? stages.light : null,
+        rem_min: segments.length ? stages.rem : null,
+        awake_min: segments.length ? stages.awake : null,
         efficiency: eff,
         hr_avg: r.hrAvg != null ? Number(r.hrAvg) : null,
         comment: r.comment || null,
         quality: typeof r.quality === 'number' ? Number(r.quality) : null,
-        noise: r.noise != null ? Number(r.noise) : null,
+        noise: r.noiseLevel != null ? Number(r.noiseLevel) : null,
+        snore_sec: r.snore != null && r.snore >= 0 ? Number(r.snore) : null,
+        cycles: r.cycles != null && r.cycles > 0 ? Number(r.cycles) : null,
+        segments,
+        stages_found: events.length,
         raw_json: null,
       });
     }
@@ -337,14 +406,25 @@
     await syncSleep();
     const night = await get('sleep_nights', date);
     if (!night) throw new Error('nuit inconnue');
+    const segs = Array.isArray(night.segments) ? night.segments : [];
+    const stages = minutesByStage(segs);
     return {
       night,
-      segments: [],
-      stage_minutes: { deep: night.deep_min || 0, light: night.light_min || 0, rem: night.rem_min || 0, awake: night.awake_min || 0 },
+      segments: segs,
+      stage_minutes: {
+        deep: night.deep_min ?? stages.deep,
+        light: night.light_min ?? stages.light,
+        rem: night.rem_min ?? stages.rem,
+        awake: night.awake_min ?? stages.awake,
+      },
       sensors: { hr: null, spo2: null },
       extra: {
-        rating: night.quality,
+        // `quality` est une fraction 0–1 ; la note SAA est une note 0–5 saisie
+        // par l'utilisateur, absente du provider : ne pas les confondre.
+        rating: null,
         noise: night.noise,
+        snore_sec: night.snore_sec,
+        cycles: night.cycles,
         tags: [],
         timezone: null,
       },
@@ -556,6 +636,27 @@
     };
   }
 
+  async function sleepDiagnostics() {
+    const out = { permission: null, columns: [], rows: 0, phasesDecoded: 0, sample: '' };
+    if (window.VitalSaa && window.VitalSaa.status) {
+      try {
+        const st = JSON.parse(window.VitalSaa.status());
+        out.permission = st.granted;
+        out.columns = st.columns || [];
+      } catch (e) { /* ignore */ }
+    }
+    const rows = await all('sleep_nights');
+    out.rows = rows.length;
+    out.phasesDecoded = rows.reduce((a, r) => a + (r.stages_found || 0), 0);
+    if (window.VitalSaa && window.VitalSaa.list) {
+      try {
+        const raw = window.VitalSaa.list(String(Date.now() - 30 * 864e5));
+        out.sample = String(raw).slice(0, 400);
+      } catch (e) { out.sample = 'lecture impossible'; }
+    }
+    return out;
+  }
+
   async function handle(method, path, body) {
     const url = new URL(path, 'http://local.invalid');
     const q = url.searchParams;
@@ -578,6 +679,7 @@
     restore: restoreAll,
     clear: clearAll,
     counts,
+    sleepDiagnostics,
   };
   window.VITAL_LOCAL = true;
 

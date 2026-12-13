@@ -18,6 +18,11 @@ import org.json.JSONObject;
  * la déclarer dans le manifeste ne suffit pas, il faut la demander à l'exécution
  * (voir MainActivity). Sans elle, le provider lève SecurityException.
  *
+ * Toutes les colonnes sont lues : les phases de sommeil ne sont ni dans
+ * `startTime`/`toTime`, ni dans `quality`, mais dans la colonne `events`
+ * (événements DEEP_START / LIGHT_END / REM_START / AWAKE_START, horodatés).
+ * Le décodage se fait côté JavaScript.
+ *
  * Le résultat est toujours un JSON :
  *   - tableau de nuits en cas de succès ;
  *   - {"error": "...", "detail": "..."} en cas d'échec, pour que l'interface dise
@@ -27,6 +32,7 @@ public class SleepBridge {
 
     public static final String PERMISSION = "com.urbandroid.sleep.READ";
     private static final String HISTORY_URI = "content://com.urbandroid.sleep.history/records";
+    private static final int MAX_TEXT = 400_000;
 
     private final Context context;
 
@@ -61,16 +67,13 @@ public class SleepBridge {
         try {
             // Projection nulle : on lit toutes les colonnes exposées, puis par nom.
             // Demander une colonne absente d'une version de SAA fait échouer la
-            // requête entière — c'était le piège.
+            // requête entière.
             cursor = context.getContentResolver().query(
                     Uri.parse(HISTORY_URI), null, null, null, "startTime ASC");
             if (cursor == null) return error("empty", "Le provider n'a rien renvoyé.");
 
             int idxStart = cursor.getColumnIndex("startTime");
             int idxEnd = cursor.getColumnIndex("toTime");
-            int idxQuality = cursor.getColumnIndex("quality");
-            int idxComment = cursor.getColumnIndex("comment");
-
             if (idxStart < 0 || idxEnd < 0) {
                 return error("columns", "Colonnes startTime/toTime absentes du provider.");
             }
@@ -83,12 +86,24 @@ public class SleepBridge {
                 JSONObject row = new JSONObject();
                 row.put("start", start);
                 row.put("to", end);
-                if (idxQuality >= 0 && !cursor.isNull(idxQuality)) {
-                    row.put("quality", cursor.getDouble(idxQuality));
-                }
-                if (idxComment >= 0 && !cursor.isNull(idxComment)) {
-                    row.put("comment", cursor.getString(idxComment));
-                }
+
+                putNumber(cursor, row, "quality", "quality");
+                putNumber(cursor, row, "lenAdjust", "lenAdjust");
+                putNumber(cursor, row, "framerate", "framerate");
+                putNumber(cursor, row, "snore", "snore");
+                putNumber(cursor, row, "noise", "noiseLevel");
+                putNumber(cursor, row, "cycles", "cycles");
+                putNumber(cursor, row, "rating", "rating");
+                putText(cursor, row, "comment", "comment");
+                putText(cursor, row, "timezone", "timezone");
+
+                // Les phases : `events` porte les transitions, `eventLabels` la
+                // table des libellés dans certaines versions.
+                putText(cursor, row, "events", "events");
+                putText(cursor, row, "eventLabels", "eventLabels");
+                putText(cursor, row, "recordData", "recordData");
+                putText(cursor, row, "recordFullData", "recordFullData");
+
                 out.put(row);
             }
             return out.toString();
@@ -101,7 +116,24 @@ public class SleepBridge {
         }
     }
 
-    /** Sonde utilisée par la page de réglages. */
+    private static void putNumber(Cursor c, JSONObject row, String column, String key) {
+        int i = c.getColumnIndex(column);
+        if (i < 0 || c.isNull(i)) return;
+        try { row.put(key, c.getDouble(i)); } catch (Exception ignored) { }
+    }
+
+    private static void putText(Cursor c, JSONObject row, String column, String key) {
+        int i = c.getColumnIndex(column);
+        if (i < 0 || c.isNull(i)) return;
+        try {
+            String v = c.getString(i);
+            if (v == null) return;
+            if (v.length() > MAX_TEXT) v = v.substring(0, MAX_TEXT);
+            row.put(key, v);
+        } catch (Exception ignored) { }
+    }
+
+    /** Sonde utilisée par la page de réglages : permissions et colonnes exposées. */
     @JavascriptInterface
     public String status() {
         JSONObject o = new JSONObject();
@@ -109,6 +141,18 @@ public class SleepBridge {
             o.put("installed", installed(context));
             o.put("granted", granted(context));
             o.put("permission", PERMISSION);
+            JSONArray cols = new JSONArray();
+            if (granted(context)) {
+                Cursor c = null;
+                try {
+                    c = context.getContentResolver().query(Uri.parse(HISTORY_URI), null, null, null, null);
+                    if (c != null) for (String name : c.getColumnNames()) cols.put(name);
+                } catch (Exception ignored) {
+                } finally {
+                    if (c != null) c.close();
+                }
+            }
+            o.put("columns", cols);
         } catch (Exception ignored) { }
         return o.toString();
     }
