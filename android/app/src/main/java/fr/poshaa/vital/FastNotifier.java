@@ -22,7 +22,9 @@ import java.util.Calendar;
 public final class FastNotifier {
 
     static final int ID = 1001;
-    static final String CHANNEL = "fast_ongoing";
+    /* Nouvel identifiant de canal : l'importance d'un canal est figée à sa
+       création, on ne peut pas promouvoir « fast_ongoing » en HIGH. */
+    static final String CHANNEL = "fast_live";
     static final String P_START = "fast_notif_start";
     static final String P_TARGET = "fast_notif_target";
 
@@ -31,11 +33,22 @@ public final class FastNotifier {
     static void ensureChannel(Context ctx) {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
-        if (nm == null || nm.getNotificationChannel(CHANNEL) != null) return;
+        if (nm == null) return;
+        // Ancien canal (importance LOW), devenu inutile : on le retire pour ne pas
+        // laisser deux réglages concurrents dans les paramètres système.
+        if (nm.getNotificationChannel("fast_ongoing") != null) {
+            nm.deleteNotificationChannel("fast_ongoing");
+        }
+        if (nm.getNotificationChannel(CHANNEL) != null) return;
         NotificationChannel ch = new NotificationChannel(
-                CHANNEL, "Jeûne en cours", NotificationManager.IMPORTANCE_LOW);
+                CHANNEL, "Jeûne en cours", NotificationManager.IMPORTANCE_HIGH);
         ch.setDescription("Minuteur et phase du jeûne en cours");
         ch.setShowBadge(false);
+        // Silencieux malgré l'importance haute : on veut le classement en tête,
+        // pas une sonnerie à chaque changement de phase.
+        ch.setSound(null, null);
+        ch.enableVibration(false);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ch);
     }
 
@@ -90,7 +103,12 @@ public final class FastNotifier {
                 .setUsesChronometer(true)
                 .setWhen(startMs)
                 .setContentIntent(pi)
-                .setCategory(Notification.CATEGORY_STATUS);
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCategory(Notification.CATEGORY_STOPWATCH);
+
+        if (Build.VERSION.SDK_INT < 26) {
+            b.setPriority(Notification.PRIORITY_MAX);
+        }
 
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.notify(ID, b.build());

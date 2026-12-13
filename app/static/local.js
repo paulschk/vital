@@ -757,8 +757,12 @@
     if (window.VitalSaa && window.VitalSaa.list) {
       try {
         const arr = JSON.parse(window.VitalSaa.list(String(Date.now() - 60 * 864e5)) || '[]');
-        const rec = Array.isArray(arr) && arr.length ? arr[arr.length - 1] : null;
+        // La dernière nuit peut être une entrée manuelle sans phases : on prend
+        // le plus récent enregistrement qui porte réellement des données.
+        const withData = arr.filter((r) => r && (r.events || r.eventLabels || r.recordData || r.recordFullData));
+        const rec = withData.length ? withData[withData.length - 1] : (arr[arr.length - 1] || null);
         if (rec) {
+          out.types = rec.types || {};
           for (const key of ['events', 'eventLabels', 'recordData', 'recordFullData', 'comment']) {
             const v = rec[key];
             if (v == null) continue;

@@ -10,6 +10,10 @@ import android.webkit.JavascriptInterface;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.zip.GZIPInputStream;
+
 /**
  * Lecture de l'historique Sleep as Android via son content provider.
  *
@@ -84,6 +88,7 @@ public class SleepBridge {
                 if (start < since || end <= start) continue;
 
                 JSONObject row = new JSONObject();
+                JSONObject types = new JSONObject();
                 row.put("start", start);
                 row.put("to", end);
 
@@ -94,16 +99,17 @@ public class SleepBridge {
                 putNumber(cursor, row, "noise", "noiseLevel");
                 putNumber(cursor, row, "cycles", "cycles");
                 putNumber(cursor, row, "rating", "rating");
-                putText(cursor, row, "comment", "comment");
-                putText(cursor, row, "timezone", "timezone");
 
-                // Les phases : `events` porte les transitions, `eventLabels` la
-                // table des libellés dans certaines versions.
-                putText(cursor, row, "events", "events");
-                putText(cursor, row, "eventLabels", "eventLabels");
-                putText(cursor, row, "recordData", "recordData");
-                putText(cursor, row, "recordFullData", "recordFullData");
+                // Les phases : `events` porte les transitions, `recordData` /
+                // `recordFullData` l'hypnogramme sérialisé (souvent un BLOB gzip).
+                putColumn(cursor, row, "comment", "comment", types);
+                putColumn(cursor, row, "timezone", "timezone", types);
+                putColumn(cursor, row, "events", "events", types);
+                putColumn(cursor, row, "eventLabels", "eventLabels", types);
+                putColumn(cursor, row, "recordData", "recordData", types);
+                putColumn(cursor, row, "recordFullData", "recordFullData", types);
 
+                row.put("types", types);
                 out.put(row);
             }
             return out.toString();
@@ -122,15 +128,77 @@ public class SleepBridge {
         try { row.put(key, c.getDouble(i)); } catch (Exception ignored) { }
     }
 
-    private static void putText(Cursor c, JSONObject row, String column, String key) {
+    /**
+     * Les colonnes de données ne sont pas forcément du texte : `recordData` et
+     * `recordFullData` sont des BLOB. `getString()` sur un BLOB renvoie null ou
+     * du bruit, ce qui faisait disparaître l'hypnogramme. On lit selon le type,
+     * et on décompresse le gzip le cas échéant.
+     */
+    private static void putColumn(Cursor c, JSONObject row, String column, String key, JSONObject types) {
         int i = c.getColumnIndex(column);
-        if (i < 0 || c.isNull(i)) return;
+        if (i < 0) return;
+        try { types.put(key, typeName(c.getType(i))); } catch (Exception ignored) { }
+        if (c.isNull(i)) return;
         try {
-            String v = c.getString(i);
-            if (v == null) return;
-            if (v.length() > MAX_TEXT) v = v.substring(0, MAX_TEXT);
-            row.put(key, v);
+            int type = c.getType(i);
+            String value;
+            if (type == Cursor.FIELD_TYPE_BLOB) {
+                value = decodeBlob(c.getBlob(i));
+            } else {
+                value = c.getString(i);
+            }
+            if (value == null) return;
+            if (value.length() > MAX_TEXT) value = value.substring(0, MAX_TEXT);
+            row.put(key, value);
         } catch (Exception ignored) { }
+    }
+
+    private static String typeName(int type) {
+        switch (type) {
+            case Cursor.FIELD_TYPE_NULL: return "null";
+            case Cursor.FIELD_TYPE_INTEGER: return "int";
+            case Cursor.FIELD_TYPE_FLOAT: return "float";
+            case Cursor.FIELD_TYPE_STRING: return "text";
+            case Cursor.FIELD_TYPE_BLOB: return "blob";
+            default: return "?";
+        }
+    }
+
+    private static String decodeBlob(byte[] raw) {
+        if (raw == null) return null;
+        byte[] bytes = raw;
+        try {
+            if (bytes.length > 2 && (bytes[0] & 0xff) == 0x1f && (bytes[1] & 0xff) == 0x8b) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(bytes));
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0 && out.size() < MAX_TEXT) out.write(buf, 0, n);
+                in.close();
+                bytes = out.toByteArray();
+            }
+        } catch (Exception e) {
+            return "blob(hex):" + hexHead(bytes, 48);
+        }
+        String s = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+        int step = Math.min(s.length(), 512);
+        int printable = 0;
+        for (int i = 0; i < step; i += 1) {
+            char ch = s.charAt(i);
+            if (ch >= 0x20 && ch < 0x7f) printable += 1;
+        }
+        if (step > 0 && printable * 10 < step * 8) {
+            return "blob(hex):" + hexHead(bytes, 48);
+        }
+        return s;
+    }
+
+    private static String hexHead(byte[] bytes, int count) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(bytes.length, count); i += 1) {
+            sb.append(String.format("%02x", bytes[i]));
+        }
+        return sb + " (" + bytes.length + "o)";
     }
 
     /** Sonde utilisée par la page de réglages : permissions et colonnes exposées. */
