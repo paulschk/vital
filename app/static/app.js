@@ -145,6 +145,7 @@ async function loadSleep() {
 
     const last = nights[0];
     $('#sleepSub').textContent = `Dernière nuit · ${frDate(nights[0].night_date)}`;
+    if ($('#sleepListHint')) $('#sleepListHint').textContent = `${nights.length} nuit${nights.length > 1 ? 's' : ''}`;
     $('#sleepDur').textContent = fmtMin(last.duration_min);
     setRing($('#sleepRing'), (last.duration_min || 0) / 480);
     $('#sleepEff').textContent = last.efficiency != null ? `${Math.round(last.efficiency)} %` : '—';
@@ -158,15 +159,19 @@ async function loadSleep() {
       .join('');
 
     $('#sleepList').innerHTML = nights.slice(0, 12).map((n) => `
-      <li class="tap" data-night="${esc(n.night_date)}">
-        <div class="li-main">
-          <span class="li-title">${esc(frDate(n.night_date))}</span>
-          <span class="li-sub">profond ${fmtMin(n.deep_min)} · REM ${fmtMin(n.rem_min)}${n.efficiency != null ? ` · ${Math.round(n.efficiency)} %` : ''}</span>
-        </div>
-        <span class="li-val">${fmtMin(n.duration_min)}</span>
-        <span class="li-chev" aria-hidden="true">›</span>
+      <li class="night" data-night="${esc(n.night_date)}">
+        <button class="night-head" type="button" aria-expanded="false">
+          <span class="night-main">
+            <span class="li-title">${esc(frDate(n.night_date))}</span>
+            <span class="li-sub">profond ${fmtMin(n.deep_min)} · REM ${fmtMin(n.rem_min)}${n.efficiency != null ? ` · ${Math.round(n.efficiency)} %` : ''}</span>
+            ${stageBar(n)}
+          </span>
+          <span class="night-dur">${fmtMin(n.duration_min)}</span>
+          <span class="li-chev" aria-hidden="true">›</span>
+        </button>
+        <div class="night-body"><div class="night-inner"></div></div>
       </li>`).join('');
-    $$('#sleepList .tap').forEach((li) => li.addEventListener('click', () => openNight(li.dataset.night)));
+    $$('#sleepList .night-head').forEach((h) => h.addEventListener('click', () => toggleNight(h.closest('.night'))));
     loadSleepStatus();
   } catch (e) {
     $('#statusDot').classList.add('off');
@@ -177,6 +182,16 @@ async function loadSleep() {
 /* ── détail d'une nuit : hypnogramme et mesures ── */
 const STAGE_COLOR = { awake: '#f59e0b', rem: '#a78bfa', light: '#60a5fa', deep: '#1d4ed8' };
 const STAGE_LABEL = { awake: 'éveillé', rem: 'REM', light: 'léger', deep: 'profond' };
+const NIGHT_CACHE = new Map();
+
+/** Répartition de la nuit, lisible sans déplier : une barre de proportions. */
+function stageBar(n) {
+  const parts = [['deep', n.deep_min], ['light', n.light_min], ['rem', n.rem_min], ['awake', n.awake_min]]
+    .filter(([, v]) => Number(v) > 0);
+  if (!parts.length) return '';
+  return `<span class="stage-bar" aria-hidden="true">${parts
+    .map(([k, v]) => `<i style="flex:${v};background:${STAGE_COLOR[k]}"></i>`).join('')}</span>`;
+}
 
 function hypnogram(d) {
   const segs = d.segments || [];
@@ -197,61 +212,70 @@ function hypnogram(d) {
     aria-label="Hypnogramme de la nuit">${parts}</svg>`;
 }
 
-async function openNight(date) {
-  const box = $('#nightDetail');
-  if (!box) return;
+/** Ouvre une nuit, referme la précédente : un seul volet ouvert à la fois. */
+async function toggleNight(li) {
+  if (!li) return;
+  const wasOpen = li.classList.contains('open');
 
-  // Le détail se déplie sous la nuit concernée, plutôt qu'en bas de page.
-  const li = document.querySelector(`#sleepList .tap[data-night="${date}"]`);
-  if (box.dataset.open === date && !box.hidden) {
-    box.hidden = true;
-    box.dataset.open = '';
-    return;
-  }
-  box.dataset.open = date;
-  if (li) li.after(box);
-  box.hidden = false;
-  box.innerHTML = '<div class="card"><p class="hint">Chargement…</p></div>';
+  $$('#sleepList .night.open').forEach((other) => {
+    other.classList.remove('open');
+    const h = other.querySelector('.night-head');
+    if (h) h.setAttribute('aria-expanded', 'false');
+  });
+  if (wasOpen) return;
+
+  li.classList.add('open');
+  li.querySelector('.night-head').setAttribute('aria-expanded', 'true');
+
+  const inner = li.querySelector('.night-inner');
+  if (!inner || inner.dataset.loaded === '1') return;
+
+  const date = li.dataset.night;
+  inner.innerHTML = '<p class="hint">Chargement…</p>';
   try {
-    const d = await api(`/api/sleep/night/${date}`);
-    const n = d.night, sm = d.stage_minutes || {}, s = d.sensors || {}, x = d.extra || {};
-    const stat = (v, l) => `<div class="stat"><span class="stat-v">${v}</span><span class="stat-l">${l}</span></div>`;
-    box.innerHTML = `
-      <div class="card">
-        <div class="card-head">
-          <h2>${esc(frDate(date))}</h2>
-          <button class="btn ghost nav" id="closeNight" aria-label="Fermer">✕</button>
-        </div>
-        <div class="hypno-wrap">${hypnogram(d)}</div>
-        <div class="legend">
-          ${Object.keys(STAGE_LABEL).map((k) => `<span><i style="background:${STAGE_COLOR[k]}"></i>${STAGE_LABEL[k]}</span>`).join('')}
-        </div>
-        <div class="grid">
-          <div class="stat"><span class="stat-v">${fmtMin(d.night.duration_min)}</span><span class="stat-l">durée</span></div>
-          ${stat(fmtMin(sm.deep), 'profond')}
-          ${stat(fmtMin(sm.light), 'léger')}
-          ${stat(fmtMin(sm.rem), 'REM')}
-          ${stat(fmtMin(sm.awake), 'éveillé')}
-          ${s.hr ? stat(`${s.hr.avg}`, 'FC moy.') : ''}
-          ${s.hr ? stat(`${s.hr.min}–${s.hr.max}`, 'FC min–max') : ''}
-          ${s.spo2 ? stat(`${s.spo2.avg} %`, 'SpO₂ moy.') : ''}
-          ${x.cycles != null && x.cycles >= 0 ? stat(`${x.cycles}`, 'cycles') : ''}
-          ${x.rating ? stat(`${x.rating} / 5`, 'note') : ''}
-          ${x.snore_sec != null && x.snore_sec >= 0 ? stat(fmtMin(Math.round(x.snore_sec / 60)), 'ronflement') : ''}
-          ${x.noise != null && x.noise >= 0 ? stat(`${x.noise.toFixed(3)}`, 'bruit') : ''}
-        </div>
-        ${x.tags && x.tags.length ? `<p class="hint">${x.tags.map((t) => '#' + esc(t)).join(' ')}</p>` : ''}
-        ${n.comment && !String(n.comment).startsWith('#') ? `<p class="hint">« ${esc(n.comment)} »</p>` : ''}
-        <p class="hint">${d.events ? d.events.length : 0} événement(s) · ${esc(n.started_at || '')} → ${esc(n.ended_at || '')}</p>
-      </div>`;
-    $('#closeNight').addEventListener('click', () => {
-      box.hidden = true;
-      box.dataset.open = '';
-      box.innerHTML = '';
-    });
+    const d = NIGHT_CACHE.get(date) || (await api(`/api/sleep/night/${date}`));
+    NIGHT_CACHE.set(date, d);
+    inner.innerHTML = nightDetailHTML(date, d);
+    inner.dataset.loaded = '1';
   } catch (e) {
-    box.innerHTML = `<div class="card"><p class="hint">Échec : ${esc(e.message)}</p></div>`;
+    inner.innerHTML = `<p class="hint">Échec : ${esc(e.message)}</p>`;
   }
+}
+
+/** Contenu déplié d'une nuit : hypnogramme, répartition, mesures. */
+function nightDetailHTML(date, d) {
+  const n = d.night || {}, sm = d.stage_minutes || {}, s = d.sensors || {}, x = d.extra || {};
+  const stat = (v, l) => `<div class="stat"><span class="stat-v">${v}</span><span class="stat-l">${l}</span></div>`;
+  return `
+    <div class="hypno-wrap">${hypnogram(d)}</div>
+    <div class="legend">
+      ${Object.keys(STAGE_LABEL).map((k) => `<span><i style="background:${STAGE_COLOR[k]}"></i>${STAGE_LABEL[k]}</span>`).join('')}
+    </div>
+    <div class="grid">
+      ${stat(fmtMin(n.duration_min), 'durée')}
+      ${stat(fmtMin(sm.deep), 'profond')}
+      ${stat(fmtMin(sm.light), 'léger')}
+      ${stat(fmtMin(sm.rem), 'REM')}
+      ${stat(fmtMin(sm.awake), 'éveillé')}
+      ${s.hr ? stat(`${s.hr.avg}`, 'FC moy.') : ''}
+      ${s.hr ? stat(`${s.hr.min}–${s.hr.max}`, 'FC min–max') : ''}
+      ${s.spo2 ? stat(`${s.spo2.avg} %`, 'SpO₂ moy.') : ''}
+      ${x.cycles != null && x.cycles >= 0 ? stat(`${x.cycles}`, 'cycles') : ''}
+      ${x.rating ? stat(`${x.rating} / 5`, 'note') : ''}
+      ${x.snore_sec != null && x.snore_sec >= 0 ? stat(fmtMin(Math.round(x.snore_sec / 60)), 'ronflement') : ''}
+      ${x.noise != null && x.noise >= 0 ? stat(`${x.noise.toFixed(3)}`, 'bruit') : ''}
+    </div>
+    ${x.tags && x.tags.length ? `<p class="hint">${x.tags.map((t) => '#' + esc(t)).join(' ')}</p>` : ''}
+    ${n.comment && !String(n.comment).startsWith('#') ? `<p class="hint">« ${esc(n.comment)} »</p>` : ''}
+    <p class="hint">${hm(n.started_at)} → ${hm(n.ended_at)}${(d.events || []).length ? ` · ${d.events.length} événement(s)` : ''}</p>`;
+}
+
+/** Heure locale « 23:21 » à partir d'un horodatage ISO. */
+function hm(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 /* ── notifications push ── */

@@ -40,6 +40,9 @@ public final class FastNotifier {
     /** Fond de la carte colorisée — le bleu nuit de l'interface. */
     static final int NOTIF_COLOR = 0xFF111827;
 
+    /** Renvoyé par le système quand l'utilisateur retire la notification. */
+    static final String ACTION_RESTORE = "fr.poshaa.vital.NOTIF_RESTORE";
+
     private FastNotifier() { }
 
     static void ensureChannel(Context ctx) {
@@ -129,12 +132,11 @@ public final class FastNotifier {
         if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pi = PendingIntent.getActivity(ctx, 3, open, flags);
 
-        /* Première ligne : le temps de jeûne écoulé. La phase descend en seconde
-           ligne avec l'objectif et l'heure de fin. Le chronomètre système reste
-           dans l'en-tête : il donne les secondes exactes et continue d'avancer
-           en mode Doze, où les alarmes sont différées. */
-        String title = elapsedLabel(System.currentTimeMillis() - startMs);
-        String text = String.format("%s · objectif %s h · fin %s", phase, trim(targetHours), endLabel);
+        /* Première ligne : la phase, un tiret, le temps écoulé. Seconde ligne
+           inchangée. Le chronomètre système reste dans l'en-tête pour les
+           secondes exactes et parce qu'il avance en veille profonde. */
+        String title = phase + " — " + elapsedLabel(System.currentTimeMillis() - startMs);
+        String text = String.format("Objectif %s h · fin %s", trim(targetHours), endLabel);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(ctx, CHANNEL)
                 : new Notification.Builder(ctx);
@@ -156,6 +158,13 @@ public final class FastNotifier {
                    rôle de FastService. Couleur sombre, cohérente avec l'app. */
                 .setColor(NOTIF_COLOR)
                 .setColorized(true);
+
+        /* Si l'utilisateur retire la notification, elle doit revenir d'elle-même :
+           le retrait est souvent un geste de nettoyage, pas une décision. */
+        Intent restore = new Intent(ctx, PhaseReceiver.class).setAction(ACTION_RESTORE);
+        int rflags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) rflags |= PendingIntent.FLAG_IMMUTABLE;
+        b.setDeleteIntent(PendingIntent.getBroadcast(ctx, 7, restore, rflags));
 
         /* Priorité héritée (API 26 et antérieures) : le comparateur la lit
            toujours, avant la date. Sans elle, une app qui la renseigne nous

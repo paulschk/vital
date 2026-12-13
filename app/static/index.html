@@ -7,7 +7,7 @@
 <meta name="description" content="Vital — jeûne intermittent, nutrition et sommeil, auto-hébergé."/>
 <title>Vital</title>
 <link rel="manifest" href="manifest.webmanifest"/>
-<link rel="stylesheet" href="style.css?v=28"/>
+<link rel="stylesheet" href="style.css?v=29"/>
 <link rel="icon" href="icon.svg" type="image/svg+xml"/>
 </head>
 <body>
@@ -278,11 +278,9 @@
     </div>
 
     <div class="card" id="sleepListCard">
-      <div class="card-head"><h2>Nuits</h2></div>
-      <ul class="list" id="sleepList"><li class="empty">Aucune donnée</li></ul>
+      <div class="card-head"><h2>Nuits</h2><span class="badge" id="sleepListHint"></span></div>
+      <ul class="list nights" id="sleepList"><li class="empty">Aucune donnée</li></ul>
     </div>
-
-    <div id="nightDetail" hidden></div>
 
     <div class="card" id="sleepConnect">
       <div class="card-head"><h2>Sleep as Android</h2><span class="badge" id="sleepLinkState">—</span></div>
@@ -360,6 +358,6 @@
 
 <script src="seed-foods.js"></script>
 <script src="local.js"></script>
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>

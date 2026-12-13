@@ -443,3 +443,22 @@ html,body{overscroll-behavior:none}
   background:none;color:var(--muted)}
 .li-del.armed{background:#7f1d1d;color:#fecaca;border-color:#b91c1c}
 #mealSaveForm .input{flex:1;min-width:140px}
+
+/* ── sommeil : volets dépliants ── */
+.nights{gap:0}
+.night{list-style:none;border-bottom:1px solid var(--border-soft)}
+.night:last-child{border-bottom:0}
+.night-head{display:flex;align-items:center;gap:12px;width:100%;padding:13px 2px;
+  background:none;border:0;text-align:left;color:inherit;font:inherit;cursor:pointer;
+  -webkit-tap-highlight-color:transparent}
+.night-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.night-dur{font-variant-numeric:tabular-nums;font-weight:650;color:var(--text);white-space:nowrap}
+.night .li-chev{color:var(--muted);transition:transform .26s cubic-bezier(.4,0,.2,1)}
+.night.open .li-chev{transform:rotate(90deg)}
+.night-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s cubic-bezier(.4,0,.2,1)}
+.night.open .night-body{grid-template-rows:1fr}
+.night-inner{overflow:hidden;min-height:0}
+.night.open .night-inner{padding:2px 2px 16px}
+.stage-bar{display:flex;height:5px;border-radius:4px;overflow:hidden;
+  background:rgba(255,255,255,.07);margin-top:3px}
+.stage-bar i{display:block;height:100%;min-width:2px}
