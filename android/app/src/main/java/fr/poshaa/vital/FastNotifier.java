@@ -101,9 +101,12 @@ public final class FastNotifier {
         if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pi = PendingIntent.getActivity(ctx, 3, open, flags);
 
-        String title = "Jeûne — " + phase;
-        String text = String.format("Objectif %s h · fin %s", trim(targetHours), endLabel);
-
+        /* Première ligne : le temps de jeûne écoulé. La phase descend en seconde
+           ligne avec l'objectif et l'heure de fin. Le chronomètre système reste
+           dans l'en-tête : il donne les secondes exactes et continue d'avancer
+           en mode Doze, où les alarmes sont différées. */
+        String title = elapsedLabel(System.currentTimeMillis() - startMs);
+        String text = String.format("%s · objectif %s h · fin %s", phase, trim(targetHours), endLabel);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(ctx, CHANNEL)
                 : new Notification.Builder(ctx);
@@ -142,9 +145,11 @@ public final class FastNotifier {
     }
 
     /**
-     * Android 14 permet de balayer une notification « ongoing ». On reposte donc
-     * périodiquement : si elle a été retirée par erreur, elle réapparaît seule en
-     * moins de dix minutes ; sinon la mise à jour est silencieuse et invisible.
+     * Rafraîchit la notification chaque minute : la première ligne porte le temps
+     * écoulé, elle doit rester juste. Le système regroupe et diffère ces alarmes
+     * en mode Doze — d'où le chronomètre conservé dans l'en-tête, qui avance, lui,
+     * sans réveil. Le même réveil réaffiche la notification si elle a été retirée :
+     * on ne reposte pas une info en direct balayée par l'utilisateur.
      */
     static void scheduleMaintenance(Context ctx) {
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
@@ -153,12 +158,22 @@ public final class FastNotifier {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pi = PendingIntent.getBroadcast(ctx, 5, i, flags);
-        long interval = 10 * 60 * 1000L;
+        long interval = 60 * 1000L;
         am.setInexactRepeating(AlarmManager.RTC, System.currentTimeMillis() + interval, interval, pi);
     }
 
     static String trim(double v) {
         return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
+    }
+
+    /** Temps écoulé, lisible d'un coup d'œil : « 37 min », « 16 h 42 », « 1 j 4 h ». */
+    static String elapsedLabel(long ms) {
+        long mins = Math.max(0L, ms) / 60000L;
+        long h = mins / 60;
+        long m = mins % 60;
+        if (h == 0) return m + " min";
+        if (h < 24) return String.format("%d h %02d", h, m);
+        return String.format("%d j %d h", h / 24, h % 24);
     }
 
     /** Réveille l'app au prochain palier de phase, puis au plus une fois par palier. */
