@@ -42,6 +42,12 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
 
+        // `com.urbandroid.sleep.READ` est une permission dangereuse : sans demande
+        // explicite, le content provider refuse l'accès et l'app ne voit aucune nuit.
+        if (Build.VERSION.SDK_INT >= 23 && !SleepBridge.granted(this) && SleepBridge.installed(this)) {
+            requestPermissions(new String[]{SleepBridge.PERMISSION}, 2);
+        }
+
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -124,9 +130,25 @@ public class MainActivity extends Activity {
 
     /** Pont exposé à la page sous le nom `VitalNative`. */
     static class NativeBridge {
+        private final MainActivity act;
         private final Context ctx;
 
-        NativeBridge(Context ctx) { this.ctx = ctx; }
+        NativeBridge(MainActivity act) {
+            this.act = act;
+            this.ctx = act;
+        }
+
+        @JavascriptInterface
+        public String sleepPermission() {
+            if (!SleepBridge.installed(ctx)) return "missing";
+            return SleepBridge.granted(ctx) ? "granted" : "denied";
+        }
+
+        @JavascriptInterface
+        public void requestSleepPermission() {
+            act.runOnUiThread(() ->
+                    act.requestPermissions(new String[]{SleepBridge.PERMISSION}, 2));
+        }
 
         @JavascriptInterface
         public String appVersion() {
@@ -160,6 +182,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void installUpdate(String url) {
             UpdateInstaller.downloadAndInstall(ctx, url);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == 2 && web != null) {
+            boolean granted = SleepBridge.granted(this);
+            web.evaluateJavascript(
+                "window.__sleepPermissionChanged && window.__sleepPermissionChanged(" + granted + ")",
+                null);
         }
     }
 

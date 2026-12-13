@@ -111,13 +111,19 @@ $('#accentBtn').addEventListener('click', () => {
 /* ─────────────── navigation ─────────────── */
 function showView(v) {
   state.view = v;
-  $$('.view').forEach((s) => (s.hidden = s.id !== `view-${v}`));
+  $$('.view').forEach((s) => {
+    const on = s.id === `view-${v}`;
+    s.hidden = !on;
+    // Relance l'animation d'entrée à chaque changement d'onglet.
+    if (on) { s.classList.remove('enter'); void s.offsetWidth; s.classList.add('enter'); }
+  });
   $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   window.scrollTo(0, 0);
   if (v === 'home') loadHome();
   if (v === 'sleep') loadSleep();
   if (v === 'fast') loadFasting();
   if (v === 'food') loadFood();
+  if (v === 'settings') renderSettings();
 }
 $$('.tab').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
 
@@ -952,34 +958,50 @@ function phaseFor(hours) {
   return PHASES.findIndex((p) => hours < p.until);
 }
 
-function renderPhases(current, target) {
-  const bar = $('#phaseBar');
-  let previous = 0;
-  bar.innerHTML = PHASES.map((p) => {
-    const span = (p.until === Infinity ? Math.max(12, target + 4) : p.until) - previous;
-    previous = p.until === Infinity ? previous + span : p.until;
-    return `<span class="phase" data-until="${p.until}" style="flex:${Math.max(1, span)} 1 0"></span>`;
-  }).join('') + `
-    <div class="phase-labels"><span>0 h</span><span>4 h</span><span>12 h</span>
-    <span>16 h</span><span>24 h</span></div>`;
+const fmtH = (h) => {
+  const m = Math.max(0, Math.round(h * 60));
+  return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`;
+};
 
+/* Affichage simple : le nom de la phase, une barre de progression dans cette
+   phase, et le temps restant avant la suivante. Pas d'échelle à cinq segments. */
+function renderPhases(current, target) {
   const hours = current ? (Date.now() - new Date(current.started_at).getTime()) / 3600000 : 0;
   updatePhaseCursor(hours, target);
 }
 
 function updatePhaseCursor(hours, target) {
+  const nameEl = $('#phaseName');
+  if (!nameEl) return;
+  const fill = $('#phaseFill');
+  const badge = $('#phaseBadge');
+  const hint = $('#phaseHint');
+
+  if (!(hours > 0)) {
+    nameEl.textContent = 'Phase';
+    badge.textContent = '—';
+    badge.className = 'badge';
+    fill.style.width = '0%';
+    hint.textContent = 'Pas encore de jeûne en cours.';
+    return;
+  }
+
   const idx = phaseFor(hours);
-  const nodes = $$('#phaseBar .phase');
-  if (!nodes.length) return;
-  nodes.forEach((n, i) => {
-    n.classList.toggle('done', i < idx);
-    n.classList.toggle('current', i === idx);
-  });
   const phase = PHASES[idx];
-  $('#phaseBadge').textContent = hours > 0 ? `${hours.toFixed(1)} h · ${phase.label}` : '—';
-  $('#phaseHint').textContent = hours > 0
-    ? phase.note
-    : 'Démarre un jeûne pour voir la progression.';
+  const from = idx === 0 ? 0 : PHASES[idx - 1].until;
+  const to = phase.until === Infinity ? Math.max(hours + 1, target || 24) : phase.until;
+  const pct = Math.max(0, Math.min(1, (hours - from) / Math.max(0.1, to - from)));
+
+  nameEl.textContent = phase.label.charAt(0).toUpperCase() + phase.label.slice(1);
+  badge.textContent = fmtH(hours);
+  badge.className = 'badge pulse';
+  fill.style.width = `${Math.round(pct * 100)}%`;
+
+  const remaining = to - hours;
+  const next = idx + 1 < PHASES.length ? PHASES[idx + 1].label : null;
+  hint.textContent = remaining > 0.05 && next
+    ? `${fmtH(remaining)} avant « ${next} ».`
+    : phase.note;
 }
 
 /* ─────────────── SÉRIES & POIDS ─────────────── */
@@ -1064,9 +1086,11 @@ async function loadSleepStatus() {
         badge.className = 'badge' + (s.nights ? ' ok' : ' off');
       }
       if (hint) {
-        hint.textContent = s.nights
-          ? `${s.nights} nuit(s) lues dans Sleep as Android, sur cet appareil.`
-          : 'Aucune nuit lue — Sleep as Android est-il installé et synchronisé ?';
+        hint.textContent = s.error
+          ? `Lecture impossible : ${s.error}`
+          : (s.nights
+            ? `${s.nights} nuit(s) lues dans Sleep as Android, sur cet appareil.`
+            : 'Aucune nuit lue — ouvre les Réglages pour autoriser l’accès à Sleep as Android.');
       }
       return;
     }
@@ -1153,6 +1177,143 @@ if ('serviceWorker' in navigator && !window.VITAL_LOCAL) {
     location.reload();
   });
 }
+
+/* ─────────────── RÉGLAGES ─────────────── */
+const SLEEP_PERM_LABEL = {
+  granted: 'accordée', denied: 'refusée', missing: 'app absente', unknown: 'inconnue',
+};
+
+async function renderSettings() {
+  const body = $('#settingsBody');
+  if (!body) return;
+  const local = !!window.VITAL_LOCAL;
+  const native = window.VitalNative || null;
+  const version = native && native.appVersion ? native.appVersion() : '—';
+  const sub = $('#settingsSub');
+  if (sub) sub.textContent = local
+    ? 'Tout reste sur cet appareil — aucun serveur.'
+    : 'Version hébergée : les données sont sur lilith.';
+
+  let c = null;
+  if (local && window.LocalAPI && window.LocalAPI.counts) {
+    try { c = await window.LocalAPI.counts(); } catch (e) { /* silencieux */ }
+  }
+  const perm = native && native.sleepPermission ? native.sleepPermission() : 'unknown';
+
+  body.innerHTML = `
+    <div class="card">
+      <div class="card-head"><h2>Application</h2>
+        <span class="badge ${local ? 'ok' : ''}">${local ? 'locale' : 'hébergée'}</span></div>
+      <div class="kv"><span>Version</span><b>${esc(version)}</b></div>
+      <div class="kv"><span>Mode</span><b>${local ? 'sans serveur' : 'serveur lilith'}</b></div>
+      <div class="links">
+        <button class="btn ghost" data-act="update">Vérifier les mises à jour</button>
+      </div>
+      <p class="hint" id="settingsUpdate" hidden></p>
+    </div>
+    ${local ? `
+    <div class="card">
+      <div class="card-head"><h2>Données</h2></div>
+      <div class="kv"><span>Jeûnes</span><b>${c ? c.fasting : '—'}</b></div>
+      <div class="kv"><span>Repas</span><b>${c ? c.log : '—'}</b></div>
+      <div class="kv"><span>Aliments</span><b>${c ? c.foods : '—'}</b></div>
+      <div class="kv"><span>Nuits</span><b>${c ? c.nights : '—'}</b></div>
+      <div class="kv"><span>Pesées</span><b>${c ? c.weight : '—'}</b></div>
+      <div class="links">
+        <button class="btn ghost" data-act="export">Exporter</button>
+        <button class="btn ghost" data-act="import">Importer</button>
+        <button class="btn ghost danger" data-act="clear">Effacer</button>
+      </div>
+      <p class="hint">L’export est un JSON lisible, à conserver hors du téléphone.</p>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Sleep as Android</h2>
+        <span class="badge ${perm === 'granted' ? 'ok' : 'off'}">${SLEEP_PERM_LABEL[perm] || perm}</span></div>
+      <p class="hint">Lecture directe des nuits sur l’appareil. La permission
+        <code>com.urbandroid.sleep.READ</code> doit être accordée à l’exécution —
+        la déclarer dans le manifeste ne suffit pas.</p>
+      <div class="links">
+        <button class="btn ghost" data-act="sleep-perm">Autoriser l’accès</button>
+        <button class="btn ghost" data-act="sleep-sync">Relire les nuits</button>
+      </div>
+      <p class="hint" id="settingsSleep" hidden></p>
+    </div>` : ''}
+  `;
+}
+
+(function bindSettings() {
+  const body = $('#settingsBody');
+  if (!body) return;
+
+  body.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('[data-act]');
+    if (!btn) return;
+    const act = btn.dataset.act;
+    try {
+      if (act === 'update') {
+        const info = await api('/api/update');
+        const out = $('#settingsUpdate');
+        out.hidden = false;
+        out.textContent = !info.latest
+          ? 'Aucune version publiée pour le moment.'
+          : (info.behind ? `Version ${info.latest} disponible — voir le bandeau d’accueil.`
+                         : `À jour (${info.current}).`);
+      }
+      if (act === 'export') {
+        const payload = await window.LocalAPI.dump();
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `vital-${localDay()}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        toast('Export prêt');
+      }
+      if (act === 'import') $('#settingsImport').click();
+      if (act === 'clear') {
+        if (!confirm('Effacer toutes les données locales ? Action définitive.')) return;
+        await window.LocalAPI.clear();
+        toast('Données effacées');
+        renderSettings();
+      }
+      if (act === 'sleep-perm') {
+        if (window.VitalNative && window.VitalNative.requestSleepPermission) {
+          window.VitalNative.requestSleepPermission();
+        } else {
+          toast('Disponible seulement dans l’application');
+        }
+      }
+      if (act === 'sleep-sync') {
+        await window.LocalAPI.resyncSleep();
+        const s = await api('/api/sleep/status');
+        const out = $('#settingsSleep');
+        out.hidden = false;
+        out.textContent = s.error ? `Échec : ${s.error}` : `${s.nights} nuit(s) lues.`;
+      }
+    } catch (e) { toast(e.message); }
+  });
+
+  const imp = $('#settingsImport');
+  if (imp) imp.addEventListener('change', async () => {
+    const f = imp.files && imp.files[0];
+    if (!f) return;
+    try {
+      const payload = JSON.parse(await f.text());
+      await window.LocalAPI.restore(payload);
+      toast('Données importées');
+      renderSettings();
+    } catch (e) {
+      toast(`Import impossible : ${e.message}`);
+    }
+    imp.value = '';
+  });
+})();
+
+/* Le natif rappelle après la permission Sleep as Android. */
+window.__vitalRefreshSleep = () => {
+  if (state.view === 'sleep') loadSleep();
+  if (state.view === 'settings') renderSettings();
+};
 
 /* ─────────────── mode autonome ─────────────── */
 /* Sans serveur : ni push (VAPID), ni webhook, ni import côté serveur.

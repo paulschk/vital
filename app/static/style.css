@@ -353,3 +353,43 @@ code.url{
   .tiles{grid-template-columns:repeat(3,1fr)}
   .tile.wide{grid-column:auto}
 }
+
+
+/* ── réglages ── */
+.kv{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:9px 0;border-bottom:1px solid var(--border-soft);font-size:.9rem}
+.kv:last-of-type{border-bottom:0}
+.kv span{color:var(--muted)}
+.btn.danger{color:#fca5a5;border-color:rgba(248,113,113,.35)}
+
+/* ── phase de jeûne : une barre, pas une échelle ── */
+.phase-track{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin:14px 0 10px}
+.phase-fill{display:block;height:100%;width:0;border-radius:999px;
+  background:linear-gradient(90deg,var(--accent),#7c3aed);
+  transition:width .6s cubic-bezier(.22,1,.36,1)}
+
+/* ── animations ── */
+@keyframes viewIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.view.enter{animation:viewIn .28s cubic-bezier(.22,1,.36,1)}
+
+@keyframes cardIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.view.enter > .card{animation:cardIn .3s both}
+.view.enter > .card:nth-child(2){animation-delay:.03s}
+.view.enter > .card:nth-child(3){animation-delay:.06s}
+.view.enter > .card:nth-child(4){animation-delay:.09s}
+.view.enter > .card:nth-child(5){animation-delay:.12s}
+.view.enter > .card:nth-child(n+6){animation-delay:.15s}
+
+.btn,.tab,.chip{transition:transform .12s ease,opacity .15s ease,background-color .15s ease}
+.btn:active,.chip:active{transform:scale(.97)}
+.tab:active{transform:scale(.94)}
+
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.badge.pulse{animation:pulse 2.4s ease-in-out infinite}
+
+@media (prefers-reduced-motion: reduce){
+  .view:not([hidden]), .view:not([hidden]) .card{animation:none !important}
+  .badge.pulse{animation:none !important}
+  .btn:active,.chip:active,.tab:active{transform:none}
+  .phase-fill{transition:none}
+}

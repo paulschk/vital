@@ -1,10 +1,14 @@
 # Vital
 
-**Self-hosted health tracker: intermittent fasting, nutrition and sleep in one app.**
+**Health tracker that runs entirely on your phone — fasting, nutrition and sleep.**
 
-Vital is a single-user, self-hosted PWA that does what no mainstream app does — it
-combines an intermittent-fasting timer, a full food diary backed by OpenFoodFacts, and
-sleep analysis imported from Sleep as Android. Your data stays on your own server.
+Vital is a single-user health app with two faces: an **Android application that works
+without any server**, and an optional self-hosted web version. It combines an
+intermittent-fasting timer, a full food diary, and sleep analysis read straight from
+Sleep as Android. No account, no cloud, no telemetry.
+
+The Android build embeds its own interface and keeps every record in IndexedDB on the
+device. Nothing is uploaded anywhere, and the app opens without a network connection.
 
 <p align="center"><img src="docs/screenshot.png" alt="Vital dashboard" width="360"></p>
 
@@ -33,7 +37,8 @@ subscription, no telemetry.
   on a new session or on the running one
 - Streaks (current and best), longest fast, 7-day average, total sessions
 - Editing and deletion of past sessions
-- Web Push alerts at the halfway point and at target
+- Follow-up alerts at the end of the fast — Web Push in the browser, exact
+  on-device alarms in the APK
 
 ### Nutrition
 - FoodYou-style day view: breakfast / lunch / dinner / snacks, each with its own subtotal
@@ -48,33 +53,51 @@ subscription, no telemetry.
   heart rate (min/avg/max), SpO₂, cycles, rating, snoring and noise, tags and comments
 - Import of the full Sleep as Android archive (`sleep-export.zip` / CSV) — idempotent,
   re-importing never duplicates a night
-- Live webhook ingestion of every event Sleep as Android emits
+- **Direct read from Sleep as Android** in the Android app (content provider, no
+export step)
+- Live webhook ingestion of every event Sleep as Android emits (web version)
 - Connection card with live status, one-tap copy, self-test and import
 
-## Architecture
+## Two ways to run it
+
+### Android app — local, no server (default)
 
 ```
-                    ┌──────────────────────────┐
-  browser / PWA ───▶│  Caddy (public edge)     │
-  Android (TWA)     │  TLS · LAN-only guard    │
-                    └────────────┬─────────────┘
-                                 │ reverse_proxy
-                    ┌────────────▼─────────────┐
-                    │  FastAPI + Pydantic      │
-                    │  uvicorn · SQLite         │
-                    │  VAPID push · scheduler   │
-                    └────────────┬─────────────┘
-                                 │
-              ┌──────────────────┼──────────────────┐
-              │                  │                  │
-        Sleep as Android   OpenFoodFacts      Web Push
-        (webhook + zip)    (barcode + search) (service worker)
+┌──────────────────────────────────────────────┐
+│  APK — fr.poshaa.vital                       │
+│  WebView  ← assets embarqués (index/app/css) │
+│  IndexedDB ← toutes les données              │
+│  Ponts natifs :                              │
+│    • Sleep as Android (content provider)     │
+│    • AlarmManager (fin de jeûne)             │
+│    • FileProvider + installeur (OTA)         │
+└──────────────────────────────────────────────┘
 ```
 
-- **Backend** — FastAPI, Pydantic v2, SQLite (WAL), no ORM
-- **Frontend** — vanilla JS, no framework, no build step; service worker for offline shell
-- **Push** — `pywebpush` + VAPID keys generated on first run and persisted
+- Fully offline: no API, no account, no sync.
+- Sleep nights are read directly from `content://com.urbandroid.sleep.history/records`,
+  which requires the runtime permission `com.urbandroid.sleep.READ`.
+- Fasting follow-up notifications are exact alarms scheduled on-device and restored
+  after a reboot.
+- Self-update: the app checks GitHub releases and hands the APK to the system installer.
+
+### Web version — self-hosted (optional)
+
+```
+browser / PWA ──▶ Caddy (TLS, LAN-only guard) ──▶ FastAPI + SQLite
+                                                    │
+                                     OpenFoodFacts ─┘ (search, barcodes)
+```
+
+- **Backend** — FastAPI, Pydantic v2, SQLite, no ORM
+- **Frontend** — the same vanilla JS assets as the APK; `local.js` is skipped, so the
+  page talks to the API instead of IndexedDB
+- **Push** — `pywebpush` + VAPID, for browser notifications
 - **Deployment** — Docker Compose, single container, SQLite volume
+
+Both modes share `app/static`. The single switch is the URL: `?local=1` (or the APK,
+which loads its assets that way) enables the IndexedDB backend; without it the page uses
+the HTTP API.
 
 ## Quick start
 
@@ -158,29 +181,53 @@ Re-importing is idempotent: nights are upserted, events are de-duplicated.
 
 Interactive docs at `/docs` (FastAPI default).
 
-## Android app
+## Building the Android app
 
-Firefox on Android cannot install a PWA as a standalone app, so the repo ships the
-tooling for a **Trusted Web Activity** (`apk/`): Bubblewrap builds an APK that runs the
-real Chrome engine on the site — which keeps service workers and Web Push working, unlike
-a WebView wrapper.
-
-Build it on an **x86_64** host (Google ships the SDK tools only for x86_64):
+The wrapper lives in `android/` (Gradle + Java, no framework). The interface is copied
+from `app/static` by the `syncAssets` task, so there is exactly one frontend to maintain.
 
 ```bash
-cd apk
-export KEYSTORE_PASS='…'
-docker build -f Dockerfile.build -t vital-apk-builder .
-docker run --name vitalb --volume "$PWD:/app" --workdir /app vital-apk-builder sleep infinity
-docker exec -e KEYSTORE_PASS vitalb bash /app/build-inner.sh
+cd android
+./gradlew assembleRelease            # assets are synced automatically
 ```
 
-The signing certificate's SHA-256 must be published at `/.well-known/assetlinks.json`
-(served by `main.py`) or the TWA opens with a URL bar.
+Requirements: JDK 17 and Android SDK with `platforms;android-36`. The SDK tools are
+x86_64-only, so build on an x86_64 host.
 
-`apk/twa-manifest.json` and the `assetlinks` route carry the live package id and hostname
-(`fr.poshaa.vital` / `vital.poshaa.fr`). They are the app's identity, not a secret — change
-both together if you rebuild under your own identity.
+Sign, then install:
+
+```bash
+BT=$ANDROID_SDK_ROOT/build-tools/36.1.0
+"$BT/zipalign" -f 4 app/build/outputs/apk/release/app-release-unsigned.apk /tmp/vital.apk
+"$BT/apksigner" sign --ks release.keystore --ks-key-alias android \
+  --ks-pass pass:"$KEYSTORE_PASS" --out Vital.apk /tmp/vital.apk
+```
+
+The signing key never changes: Android only accepts an update signed by the same
+certificate, and in-place updates keep the app's data.
+
+### Permissions
+
+| Permission | Why |
+|------------|-----|
+| `com.urbandroid.sleep.READ` | Read nights from Sleep as Android. **Dangerous** — must be requested at runtime, declaring it in the manifest is not enough. |
+| `POST_NOTIFICATIONS` | End-of-fast alerts |
+| `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM` | Fire the alert at the exact end time |
+| `RECEIVE_BOOT_COMPLETED` | Re-arm alarms after a reboot |
+| `REQUEST_INSTALL_PACKAGES` | Self-update |
+
+If the Sleep permission is refused, the app says so in *Settings → Sleep as Android*
+and offers a button to grant it — it never silently reports "no nights".
+
+### Self-update (OTA)
+
+The app reads `api.github.com/repos/<owner>/vital/releases/latest`, compares the tag to
+its own version, and shows a banner. Downloading hands the APK to the system installer
+(silent install is impossible outside Play).
+
+For that to work, a release must exist and be signed with the same key. See
+[Releases](#releases). Until the signing secrets are configured, no release is published
+and the banner correctly stays hidden.
 
 ## Releases
 

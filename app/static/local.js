@@ -233,18 +233,31 @@
 
   /* ─────────────── sommeil ─────────────── */
   let sleepSynced = false;
+  let sleepError = null;
 
   async function syncSleep(force) {
     if (sleepSynced && !force) return;
     sleepSynced = true;
     const bridge = window.VitalSaa;
-    if (!bridge || !bridge.list) return;
-    let raw = [];
+    if (!bridge || !bridge.list) { sleepError = null; return; }
+    let parsed;
     try {
       const since = Date.now() - 400 * 864e5;
-      const payload = bridge.list(String(since));
-      raw = JSON.parse(payload || '[]');
-    } catch (e) { return; }
+      parsed = JSON.parse(bridge.list(String(since)) || '[]');
+    } catch (e) {
+      sleepError = 'réponse illisible du pont sommeil';
+      return;
+    }
+    // Le pont renvoie un objet {error, detail} quand il ne peut pas lire : on
+    // remonte la cause au lieu de la confondre avec « zéro nuit ».
+    if (!Array.isArray(parsed)) {
+      sleepError = parsed && parsed.error
+        ? `${parsed.error}${parsed.detail ? ' — ' + parsed.detail : ''}`
+        : 'lecture impossible';
+      return;
+    }
+    sleepError = null;
+    const raw = parsed;
 
     for (const r of raw) {
       if (!r || !r.start || !r.to) continue;
@@ -314,6 +327,9 @@
       nights: rows.length,
       live: false,
       local: true,
+      error: sleepError,
+      permission: (window.VitalNative && window.VitalNative.sleepPermission)
+        ? window.VitalNative.sleepPermission() : null,
     };
   }
 
@@ -506,6 +522,40 @@
     }
   });
 
+  /* ─────────────── sauvegarde / restauration ─────────────── */
+  async function dumpAll() {
+    const out = {};
+    for (const s of STORES) out[s] = await all(s);
+    return { app: 'vital', schema: 1, exported_at: localISO(), data: out };
+  }
+
+  async function restoreAll(payload) {
+    const data = payload && payload.data ? payload.data : payload;
+    if (!data || typeof data !== 'object') throw err(400, 'fichier illisible');
+    for (const s of STORES) {
+      const rows = Array.isArray(data[s]) ? data[s] : [];
+      for (const r of rows) {
+        try { await put(s, r); } catch (e) { /* ligne invalide : on continue */ }
+      }
+    }
+  }
+
+  async function clearAll() {
+    for (const s of STORES) await tx(s, 'readwrite', (os) => wrap(os.clear()));
+    seeded = false;
+    sleepSynced = false;
+  }
+
+  async function counts() {
+    return {
+      fasting: (await all('fasting')).length,
+      log: (await all('food_log')).length,
+      foods: (await all('foods')).length,
+      nights: (await all('sleep_nights')).length,
+      weight: (await all('weight')).length,
+    };
+  }
+
   async function handle(method, path, body) {
     const url = new URL(path, 'http://local.invalid');
     const q = url.searchParams;
@@ -518,6 +568,24 @@
     throw err(404, `route locale inconnue : ${method} ${url.pathname}`);
   }
 
-  window.LocalAPI = { handle, syncFastNotification, syncSleep };
+  window.LocalAPI = {
+    handle,
+    syncFastNotification,
+    syncSleep,
+    sleepError: () => sleepError,
+    resyncSleep: () => syncSleep(true),
+    dump: dumpAll,
+    restore: restoreAll,
+    clear: clearAll,
+    counts,
+  };
   window.VITAL_LOCAL = true;
+
+  // Le natif rappelle après la demande de permission Sleep as Android.
+  window.__sleepPermissionChanged = (granted) => {
+    sleepSynced = false;
+    syncSleep(true).then(() => {
+      if (typeof window.__vitalRefreshSleep === 'function') window.__vitalRefreshSleep();
+    });
+  };
 })();
