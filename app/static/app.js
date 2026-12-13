@@ -1,6 +1,7 @@
 /* Vital — logique cliente. Vanilla, sans dépendance. */
 
 const API = '';
+const GITHUB_REPO = 'paulschk/vital';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -898,7 +899,11 @@ async function checkUpdate() {
       return;
     }
     $('#updateText').textContent = `Version ${info.latest} disponible — tu utilises la ${info.current}.`;
-    $('#updateLink').href = info.url || '#';
+    const url = info.url || `https://github.com/${GITHUB_REPO}/releases/latest`;
+    $('#updateLink').onclick = () => {
+      const win = window.open(url, '_blank', 'noopener');
+      if (!win) location.href = url;
+    };
     $('#updateDismiss').onclick = () => {
       localStorage.setItem('vital.update.dismissed', String(info.latest));
       card.hidden = true;

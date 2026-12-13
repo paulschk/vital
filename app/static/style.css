@@ -158,6 +158,11 @@ main{max-width:720px;margin:0 auto;padding:18px var(--pad) 8px}
 .update-card .btn{padding:8px 14px;font-size:.8rem}
 .update-card .btn, .update-card a{text-decoration:none}
 
+.btn{
+  -webkit-user-select:none;user-select:none;
+  -webkit-tap-highlight-color:transparent;
+}
+
 /* ── carte Horaires (jeûne) ── */
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 .field label{font-size:.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
