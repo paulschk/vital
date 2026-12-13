@@ -446,7 +446,10 @@ html,body{overscroll-behavior:none}
 
 /* ── sommeil : volets dépliants ── */
 .nights{gap:0}
-.night{list-style:none;border-bottom:1px solid var(--border-soft)}
+/* `.list li` impose une rangée flex : sans cette règle, le volet se plaçait à
+   côté de l'en-tête, sur la moitié de la largeur, au lieu de passer dessous. */
+.list li.night{display:block;padding:0;border-bottom:1px solid var(--border-soft)}
+.night{list-style:none}
 .night:last-child{border-bottom:0}
 .night-head{display:flex;align-items:center;gap:12px;width:100%;padding:13px 2px;
   background:none;border:0;text-align:left;color:inherit;font:inherit;cursor:pointer;
