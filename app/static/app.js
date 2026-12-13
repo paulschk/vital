@@ -1112,7 +1112,19 @@ $('#customApply').addEventListener('click', async () => {
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => { reg.update().catch(() => {}); })
+      .catch(() => {});
+  });
+  // Un nouveau worker prend la main : la page tourne encore sur les anciens
+  // fichiers, on la recharge une fois. Un premier chargement (page encore non
+  // contrôlée) ne déclenche pas de rechargement.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloaded || !hadController) return;
+    reloaded = true;
+    location.reload();
   });
 }
 
