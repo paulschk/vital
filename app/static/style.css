@@ -406,3 +406,26 @@ code.url{
 .week-day{font-size:.62rem;color:var(--muted);text-transform:capitalize}
 @keyframes barGrow{from{transform:scaleY(.1);opacity:.4}to{transform:scaleY(1);opacity:1}}
 @media (prefers-reduced-motion: reduce){.week-stack{animation:none}}
+
+/* ── pas de rebond : les barres fixes ne doivent pas bouger ── */
+html,body{overscroll-behavior:none}
+.view{overscroll-behavior:contain}
+
+/* ── horaires du jeûne : résumé + édition repliée ── */
+.hours-summary{margin:2px 0 8px;font-size:1.05rem;font-weight:600;letter-spacing:-.01em}
+.hours-edit summary{cursor:pointer;color:var(--muted);font-size:.82rem;padding:6px 0;list-style:none;
+  -webkit-user-select:none;user-select:none}
+.hours-edit summary::-webkit-details-marker{display:none}
+.hours-edit summary::before{content:'✎ ';opacity:.75}
+.hours-edit[open] summary{margin-bottom:12px}
+.row.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row.two .field{margin-bottom:0}
+.row.two .field span{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+
+/* ── poids sur l'accueil ── */
+.weight-home{margin:8px 0 10px}
+.weight-line{width:100%;height:72px;display:block;overflow:visible}
+
+/* ── détail de nuit déplié sous la ligne ── */
+#sleepList .night-open{list-style:none;margin:0 0 12px}
+#sleepList .night-open .card{margin-bottom:0}

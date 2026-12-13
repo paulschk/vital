@@ -121,16 +121,97 @@
     }
   }
 
+  const norm = (s) => String(s || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  /* Repli réseau : la table locale ne contient que 42 aliments, une recherche
+     sur « yaourt » ou « tofu » ne peut pas y répondre. On interroge alors
+     OpenFoodFacts, avec un cache mémoire par requête. */
+  const offCache = new Map();
+
+  async function offSearch(q, limit) {
+    const key = norm(q);
+    if (offCache.has(key)) return offCache.get(key);
+    try {
+      // `api/v2/search` renvoie du bruit (pour « truite fumée » : « Prince »,
+      // « Prince», « pain de gamme ») et une page de blocage dès qu'il y a un
+      // accent. L'endpoint historique `cgi/search.pl` fait une vraie recherche
+      // textuelle : on l'utilise, avec la requête désaccentuée.
+      const params = new URLSearchParams({
+        search_terms: norm(q),
+        search_simple: '1',
+        action: 'process',
+        json: '1',
+        page_size: String(Math.max(5, Math.min(limit, 20))),
+        fields: 'code,product_name,brands,nutriments,quantity',
+      });
+      const res = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?${params}`,
+        {
+          headers: { Accept: 'application/json' },
+          // Sans plafond, une recherche inconnue fige l'interface plusieurs secondes.
+          signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
+            ? AbortSignal.timeout(3500) : undefined,
+        });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      const words = norm(q).split(/\s+/).filter((w) => w.length > 2);
+      const rows = (data.products || []).map((p) => {
+        const n = p.nutriments || {};
+        const kcal = n['energy-kcal_100g'] != null
+          ? Number(n['energy-kcal_100g'])
+          : (n.energy_100g ? Number(n.energy_100g) / 4.184 : null);
+        const name = String(p.product_name || '').trim();
+        if (!name || kcal == null) return null;
+        // Écarte les produits hors sujet que l'index remonte parfois.
+        const hay = norm(`${name} ${p.brands || ''}`);
+        if (words.length && !words.every((w) => hay.includes(w))) return null;
+        return {
+          name: name.slice(0, 120),
+          brand: (String(p.brands || '').split(',')[0] || '').slice(0, 60) || null,
+          barcode: p.code || null,
+          kcal: Math.round(kcal),
+          protein: n.proteins_100g != null ? Number(n.proteins_100g) : null,
+          carbs: n.carbohydrates_100g != null ? Number(n.carbohydrates_100g) : null,
+          fat: n.fat_100g != null ? Number(n.fat_100g) : null,
+          fiber: n.fiber_100g != null ? Number(n.fiber_100g) : null,
+          qty: p.quantity || null,
+          source: 'off',
+        };
+      }).filter(Boolean);
+      offCache.set(key, rows);
+      return rows;
+    } catch (e) {
+      offCache.set(key, []);
+      return [];
+    }
+  }
+
   async function searchFoods(q, limit) {
     await seedFoods();
-    const term = (q || '').trim().toLowerCase();
+    const max = limit || 30;
+    const term = norm(q);
     const rows = await all('foods');
-    const hits = term
-      ? rows.filter((f) => (f.name || '').toLowerCase().includes(term) ||
-        (f.brand || '').toLowerCase().includes(term))
+    const local = term
+      ? rows.filter((f) => norm(f.name).includes(term) || norm(f.brand).includes(term))
       : rows;
-    hits.sort((a, b) => (a.name || '').length - (b.name || '').length);
-    return hits.slice(0, limit || 30).map((f) => ({ ...f, source: f.source || 'local' }));
+    local.sort((a, b) => (a.name || '').length - (b.name || '').length);
+    const hits = local.slice(0, max).map((f) => ({ ...f, source: 'local' }));
+
+    // Complète par OpenFoodFacts seulement si le local ne suffit pas : attendre
+    // le réseau alors qu'on a déjà des réponses donne une recherche qui semble
+    // figée pendant plusieurs secondes.
+    // Un seul résultat local suffit : on n'attend pas le réseau pour l'afficher.
+    if (hits.length >= 1 || navigator.onLine === false) return hits;
+
+    const remote = await offSearch(q, max);
+    const seen = new Set(hits.map((f) => norm(f.name)));
+    for (const item of remote) {
+      if (hits.length >= max) break;
+      if (seen.has(norm(item.name))) continue;
+      seen.add(norm(item.name));
+      hits.push(item);
+    }
+    return hits;
   }
 
   /* ─────────────── jeûne ─────────────── */
@@ -625,10 +706,39 @@
   route('GET', /^\/api\/foods\/search$/, async (m, q) =>
     searchFoods(q.get('q') || '', Number(q.get('limit')) || 20));
   route('GET', /^\/api\/foods\/barcode\/([^/]+)$/, async (m, q, body, groups) => {
+    const code = decodeURIComponent(groups[0]);
     const rows = await all('foods');
-    const hit = rows.find((f) => f.barcode === decodeURIComponent(groups[0]));
-    if (!hit) throw err(404, 'code-barres inconnu hors ligne');
-    return hit;
+    const hit = rows.find((f) => f.barcode === code);
+    if (hit) return hit;
+
+    // Pas en local : on demande le produit à OpenFoodFacts par son code.
+    try {
+      const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`,
+        { headers: { Accept: 'application/json' } });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      const p = data.product;
+      if (!p) throw new Error('produit inconnu');
+      const n = p.nutriments || {};
+      const kcal = n['energy-kcal_100g'] != null ? Number(n['energy-kcal_100g']) : null;
+      if (kcal == null) throw new Error('valeurs nutritionnelles absentes');
+      const row = {
+        name: String(p.product_name || `Produit ${code}`).slice(0, 120),
+        brand: (String(p.brands || '').split(',')[0] || '').slice(0, 60) || null,
+        barcode: code,
+        kcal: Math.round(kcal),
+        protein: n.proteins_100g != null ? Number(n.proteins_100g) : null,
+        carbs: n.carbohydrates_100g != null ? Number(n.carbohydrates_100g) : null,
+        fat: n.fat_100g != null ? Number(n.fat_100g) : null,
+        fiber: n.fiber_100g != null ? Number(n.fiber_100g) : null,
+        qty: p.quantity || null,
+        source: 'off',
+      };
+      await put('foods', row);
+      return row;
+    } catch (e) {
+      throw err(404, 'produit introuvable hors ligne');
+    }
   });
   route('POST', /^\/api\/foods$/, async (m, q, body) => {
     const row = {

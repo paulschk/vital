@@ -65,6 +65,31 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
 
+        // Le rebond de défilement déplace la page entière, y compris ses barres
+        // fixes. On le coupe côté vue.
+        web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+
+        // getUserMedia (scan de code-barres) exige que le WebView accepte la
+        // demande de permission média : sans ce client, la caméra est refusée
+        // en silence et le scan reste noir.
+        web.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final android.webkit.PermissionRequest request) {
+                runOnUiThread(() -> {
+                    boolean camera = false;
+                    for (String res : request.getResources()) {
+                        if (android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) camera = true;
+                    }
+                    if (camera && checkSelfPermission(Manifest.permission.CAMERA)
+                            == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(request.getResources());
+                    } else {
+                        request.deny();
+                    }
+                });
+            }
+        });
+
         // Les assets sont servis sur une origine https locale : IndexedDB et
         // localStorage y sont fiables, contrairement à file://.
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
@@ -184,6 +209,18 @@ public class MainActivity extends Activity {
         }
 
         /** État réel des notifications : permission système et canal. */
+        @JavascriptInterface
+        public String cameraPermission() {
+            if (Build.VERSION.SDK_INT < 23) return "granted";
+            return ctx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    ? "granted" : "denied";
+        }
+
+        @JavascriptInterface
+        public void requestCamera() {
+            act.runOnUiThread(() -> act.requestPermissions(new String[]{Manifest.permission.CAMERA}, 3));
+        }
+
         @JavascriptInterface
         public String notificationState() {
             JSONObject o = new JSONObject();

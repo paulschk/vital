@@ -199,6 +199,17 @@ function hypnogram(d) {
 
 async function openNight(date) {
   const box = $('#nightDetail');
+  if (!box) return;
+
+  // Le détail se déplie sous la nuit concernée, plutôt qu'en bas de page.
+  const li = document.querySelector(`#sleepList .tap[data-night="${date}"]`);
+  if (box.dataset.open === date && !box.hidden) {
+    box.hidden = true;
+    box.dataset.open = '';
+    return;
+  }
+  box.dataset.open = date;
+  if (li) li.after(box);
   box.hidden = false;
   box.innerHTML = '<div class="card"><p class="hint">Chargement…</p></div>';
   try {
@@ -233,8 +244,11 @@ async function openNight(date) {
         ${n.comment && !String(n.comment).startsWith('#') ? `<p class="hint">« ${esc(n.comment)} »</p>` : ''}
         <p class="hint">${d.events ? d.events.length : 0} événement(s) · ${esc(n.started_at || '')} → ${esc(n.ended_at || '')}</p>
       </div>`;
-    $('#closeNight').addEventListener('click', () => { box.hidden = true; box.innerHTML = ''; });
-    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    $('#closeNight').addEventListener('click', () => {
+      box.hidden = true;
+      box.dataset.open = '';
+      box.innerHTML = '';
+    });
   } catch (e) {
     box.innerHTML = `<div class="card"><p class="hint">Échec : ${esc(e.message)}</p></div>`;
   }
@@ -431,6 +445,20 @@ function renderHours(fast) {
     endInput.value = ref?.ended_at ? toInputValue(new Date(ref.ended_at)) : '';
   }
   $('#hoursEndNow').disabled = !cur;
+
+  // Résumé lisible : l'édition est repliée derrière « Modifier ».
+  const summary = $('#hoursSummary');
+  if (summary) {
+    if (!ref) {
+      summary.textContent = 'Aucun jeûne enregistré.';
+    } else {
+      const s = new Date(ref.started_at);
+      const e = ref.ended_at ? new Date(ref.ended_at) : null;
+      const hhmm = (d) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      const dur = e ? `${((e - s) / 3600000).toFixed(1)} h` : 'en cours';
+      summary.textContent = `${hhmm(s)} → ${e ? hhmm(e) : '…'} · ${dur}`;
+    }
+  }
 }
 
 $('#hoursSave').addEventListener('click', async () => {
@@ -561,7 +589,6 @@ function renderMeals(entries) {
           <span class="meal-ico" aria-hidden="true">${info.icon}</span>
           <h2>${info.label}</h2>
           <span class="meal-kcal">${Math.round(kcal)} kcal</span>
-          <button class="meal-add" data-add="${m}" aria-label="Ajouter à ${info.label}">+</button>
         </header>
         ${body}
       </section>`;
@@ -570,12 +597,6 @@ function renderMeals(entries) {
   $$('#mealCards .li-del').forEach((b) => b.addEventListener('click', async () => {
     await api(`/api/log/${b.dataset.id}`, { method: 'DELETE' });
     loadFood();
-  }));
-  $$('#mealCards [data-add]').forEach((b) => b.addEventListener('click', () => {
-    state.meal = b.dataset.add;
-    renderMeals(entries);
-    $('#foodQuery').focus();
-    $('#foodQuery').scrollIntoView({ behavior: 'smooth', block: 'center' });
   }));
 }
 
@@ -677,6 +698,16 @@ function loadZXing() {
 async function startScan() {
   const hint = $('#scanHint');
   hint.hidden = false;
+
+  // Dans l'app, la caméra exige une permission Android : sans elle, getUserMedia
+  // échoue en silence et l'aperçu reste noir.
+  const nat = window.VitalNative;
+  if (nat && nat.cameraPermission && nat.cameraPermission() !== 'granted') {
+    hint.textContent = 'Autorise l’accès à la caméra…';
+    nat.requestCamera();
+    await new Promise((r) => setTimeout(r, 1600));
+  }
+
   if (!navigator.mediaDevices?.getUserMedia) {
     hint.textContent = 'Accès caméra indisponible (contexte non sécurisé ?).';
     return;
@@ -876,6 +907,51 @@ function renderSleepWeek(stats) {
   if (hint) hint.textContent = `${series.length} nuit(s) · ${bits.join(' · ')}`;
 }
 
+/* ─────────────── POIDS SUR L'ACCUEIL ─────────────── */
+function renderWeightHome(w) {
+  const box = $('#homeWeight');
+  if (!box) return;
+  const badge = $('#weightHomeBadge');
+  const hint = $('#homeWeightHint');
+  const pts = (w && w.points) || [];
+
+  if (!pts.length) {
+    box.innerHTML = '';
+    if (badge) badge.textContent = '—';
+    if (hint) hint.textContent = 'Aucune pesée enregistrée.';
+    return;
+  }
+
+  const slice = pts.slice(-30);
+  if (badge) badge.textContent = `${slice[slice.length - 1].kg} kg`;
+
+  const values = slice.map((p) => p.kg);
+  const min = Math.min(...values) - 0.6;
+  const max = Math.max(...values) + 0.6;
+  const W = 320;
+  const H = 62;
+  const x = (i) => (slice.length === 1 ? W / 2 : (i / (slice.length - 1)) * W);
+  const y = (v) => H - ((v - min) / Math.max(0.2, max - min)) * H;
+  const coords = slice.map((p, i) => `${x(i).toFixed(1)},${y(p.kg).toFixed(1)}`);
+  const line = coords.join(' ');
+  const area = `0,${H} ${line} ${W},${H}`;
+
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="weight-line" role="img"
+      aria-label="Évolution du poids sur ${slice.length} mesure(s)">
+      <polygon points="${area}" fill="rgba(96,165,250,.14)"/>
+      <polyline points="${line}" fill="none" stroke="#60a5fa" stroke-width="2"
+        stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${x(slice.length - 1).toFixed(1)}" cy="${y(slice[slice.length - 1].kg).toFixed(1)}" r="3" fill="#60a5fa"/>
+    </svg>`;
+
+  const d = w.delta;
+  if (hint) {
+    hint.textContent = d == null
+      ? `${slice.length} mesure(s) · première pesée`
+      : `${slice.length} mesure(s) · ${d > 0 ? '+' : ''}${d} kg depuis la première`;
+  }
+}
+
 async function loadHome() {
   checkUpdate();
   const hour = new Date().getHours();
@@ -892,6 +968,7 @@ async function loadHome() {
     ]);
     $('#statusDot').classList.remove('off');
     renderSleepWeek(week);
+    renderWeightHome(weight);
 
     // jeûne
     const cur = fast.current;
