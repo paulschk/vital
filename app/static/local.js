@@ -128,10 +128,15 @@
      sur « yaourt » ou « tofu » ne peut pas y répondre. On interroge alors
      OpenFoodFacts, avec un cache mémoire par requête. */
   const offCache = new Map();
+  let offBlockedUntil = 0;
+  let offUnavailable = false;
 
   async function offSearch(q, limit) {
     const key = norm(q);
     if (offCache.has(key)) return offCache.get(key);
+    // OpenFoodFacts limite fortement son endpoint de recherche : après un 503,
+    // on se met en retrait une minute au lieu de marteler le service.
+    if (Date.now() < offBlockedUntil) return [];
     try {
       // `api/v2/search` renvoie du bruit (pour « truite fumée » : « Prince »,
       // « Prince», « pain de gamme ») et une page de blocage dès qu'il y a un
@@ -153,7 +158,11 @@
             ? AbortSignal.timeout(3500) : undefined,
         });
       if (!res.ok) throw new Error(String(res.status));
-      const data = await res.json();
+      const body = await res.text();
+      // OFF renvoie une page HTML (quota) au lieu du JSON quand il throttle.
+      if (body.trim().startsWith('<')) throw new Error('503');
+      const data = JSON.parse(body);
+      offUnavailable = false;
       const words = norm(q).split(/\s+/).filter((w) => w.length > 2);
       const rows = (data.products || []).map((p) => {
         const n = p.nutriments || {};
@@ -182,6 +191,8 @@
       return rows;
     } catch (e) {
       offCache.set(key, []);
+      offUnavailable = true;
+      offBlockedUntil = Date.now() + 60_000;
       return [];
     }
   }
@@ -189,17 +200,20 @@
   async function searchFoods(q, limit) {
     await seedFoods();
     const max = limit || 30;
-    const term = norm(q);
+    const words = norm(q).split(/\s+/).filter((w) => w.length > 2);
     const rows = await all('foods');
-    const local = term
-      ? rows.filter((f) => norm(f.name).includes(term) || norm(f.brand).includes(term))
-      : rows;
+
+    // Correspondance par mots, pas par phrase : « soupe de lentille » doit
+    // trouver « Soupe de lentilles » alors que la phrase exacte n'existe pas.
+    const matches = (f) => {
+      const hay = norm(`${f.name} ${f.brand || ''}`);
+      if (!words.length) return true;
+      return words.every((w) => hay.split(/[^a-z0-9]+/).some((tok) => tok.startsWith(w)));
+    };
+    const local = words.length ? rows.filter(matches) : rows;
     local.sort((a, b) => (a.name || '').length - (b.name || '').length);
     const hits = local.slice(0, max).map((f) => ({ ...f, source: 'local' }));
 
-    // Complète par OpenFoodFacts seulement si le local ne suffit pas : attendre
-    // le réseau alors qu'on a déjà des réponses donne une recherche qui semble
-    // figée pendant plusieurs secondes.
     // Un seul résultat local suffit : on n'attend pas le réseau pour l'afficher.
     if (hits.length >= 1 || navigator.onLine === false) return hits;
 
@@ -703,8 +717,13 @@
 
   /* aliments */
   route('GET', /^\/api\/foods$/, async (m, q) => searchFoods(q.get('q') || '', Number(q.get('limit')) || 30));
-  route('GET', /^\/api\/foods\/search$/, async (m, q) =>
-    searchFoods(q.get('q') || '', Number(q.get('limit')) || 20));
+  route('GET', /^\/api\/foods\/search$/, async (m, q) => {
+    const rows = await searchFoods(q.get('q') || '', Number(q.get('limit')) || 20);
+    if (!rows.length && offUnavailable) {
+      throw err(503, 'Open Food Facts est momentanément indisponible (limite de débit) — réessaie dans une minute.');
+    }
+    return rows;
+  });
   route('GET', /^\/api\/foods\/barcode\/([^/]+)$/, async (m, q, body, groups) => {
     const code = decodeURIComponent(groups[0]);
     const rows = await all('foods');

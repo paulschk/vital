@@ -1030,6 +1030,8 @@ COMMON_FOODS: tuple[tuple[str, float, float, float, float, float], ...] = (
     ("Fromage blanc 0 %", 47, 7.5, 4.0, 0.2, 0.0),
     ("Mozzarella", 250, 18.0, 3.0, 19.0, 0.0),
     ("Lentilles cuites", 116, 9.0, 20.0, 0.4, 7.9),
+    ("Soupe de lentilles", 65, 4.0, 9.0, 1.3, 2.8),
+    ("Soupe de légumes", 40, 1.5, 6.0, 1.0, 1.8),
     ("Pois chiches cuits", 164, 8.9, 27.4, 2.6, 7.6),
     ("Riz cuit", 130, 2.7, 28.0, 0.3, 0.4),
     ("Pâtes cuites", 158, 5.8, 31.0, 0.9, 1.8),
