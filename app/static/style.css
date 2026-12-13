@@ -370,6 +370,8 @@ code.url{
 .phase-fill{display:block;height:100%;width:0;border-radius:999px;
   background:linear-gradient(90deg,var(--accent),#7c3aed);
   transition:width .6s cubic-bezier(.22,1,.36,1)}
+/* Ce que la phase en cours veut dire, en clair. */
+.phase-desc{margin:8px 0 0;font-size:.82rem;line-height:1.55;color:var(--text);opacity:.82}
 
 /* ── animations ── */
 @keyframes viewIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -468,4 +470,3 @@ html,body{overscroll-behavior:none}
 
 /* ── nuit ouverte : la carte de détail d'origine, repliée dans le volet ── */
 .night-card{margin-bottom:0;padding:14px 16px}
-.night-close{padding:0 9px;line-height:1.7;font-size:.92rem;color:var(--muted)}

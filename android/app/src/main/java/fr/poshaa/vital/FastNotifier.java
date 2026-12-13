@@ -147,8 +147,7 @@ public final class FastNotifier {
                 .setContentText(text)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
-                .setShowWhen(true)
-                .setUsesChronometer(true)
+                .setShowWhen(false)
                 .setWhen(startMs)
                 .setContentIntent(pi)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -159,6 +158,17 @@ public final class FastNotifier {
                    rôle de FastService. Couleur sombre, cohérente avec l'app. */
                 .setColor(NOTIF_COLOR)
                 .setColorized(true);
+
+        /* Minuteur vivant à la taille du titre : la vue standard ne sait pas le
+           redimensionner, elle le relègue dans l'en-tête. Ici il prend la place
+           du texte « 3 h 40 », qui n'est rafraîchi qu'à la minute. */
+        android.widget.RemoteViews views =
+                new android.widget.RemoteViews(ctx.getPackageName(), R.layout.notif_fast);
+        views.setTextViewText(R.id.notif_phase, phase + " —");
+        views.setChronometer(R.id.notif_timer, startMs, "%s", true);
+        views.setTextViewText(R.id.notif_line2, text);
+        views.setOnClickPendingIntent(R.id.notif_root, pi);
+        b.setCustomContentView(views);
 
         /* Si l'utilisateur retire la notification, elle doit revenir d'elle-même :
            le retrait est souvent un geste de nettoyage, pas une décision. */

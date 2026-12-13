@@ -233,8 +233,6 @@ async function toggleNight(li) {
     NIGHT_CACHE.set(date, d);
     inner.innerHTML = nightDetailHTML(date, d);
     inner.dataset.loaded = '1';
-    const close = inner.querySelector('.night-close');
-    if (close) close.addEventListener('click', (ev) => { ev.stopPropagation(); collapseNight(li); });
   } catch (e) {
     inner.innerHTML = `<p class="hint">Échec : ${esc(e.message)}</p>`;
   }
@@ -254,7 +252,6 @@ function nightDetailHTML(date, d) {
     <div class="card night-card">
       <div class="card-head">
         <h2>${esc(frDate(date))}</h2>
-        <button class="btn ghost nav night-close" type="button" aria-label="Refermer">✕</button>
       </div>
       <div class="hypno-wrap">${hypnogram(d)}</div>
     <div class="legend">
@@ -1261,11 +1258,16 @@ function miniBars(items) {
 
 /* ─────────────── PHASES DE JEÛNE ─────────────── */
 const PHASES = [
-  { until: 4, label: 'digestion', note: 'Insuline élevée, glycogène disponible.' },
-  { until: 12, label: 'post-absorptif', note: 'Glycogène en baisse, les graisses commencent à être mobilisées.' },
-  { until: 16, label: 'lipolyse', note: 'Oxydation des graisses majoritaire.' },
-  { until: 24, label: 'cétose', note: 'Corps cétoniques en hausse, appétit souvent plus stable.' },
-  { until: Infinity, label: 'jeûne prolongé', note: 'Au-delà de 24 h : à aborder avec prudence et de l’eau.' },
+  { until: 4, label: 'digestion', note: 'Insuline élevée, glycogène disponible.',
+    desc: 'Le repas est encore en cours de traitement : la glycémie monte, l’insuline reste haute, le corps stocke plutôt qu’il ne puise.' },
+  { until: 12, label: 'post-absorptif', note: 'Glycogène en baisse, les graisses commencent à être mobilisées.',
+    desc: 'La glycémie redescend et le foie libère son glycogène pour la maintenir. Le corps vit encore sur les réserves du dernier repas.' },
+  { until: 16, label: 'lipolyse', note: 'Oxydation des graisses majoritaire.',
+    desc: 'Les réserves de glycogène s’épuisent : le corps puise dans les graisses, qui deviennent le carburant dominant.' },
+  { until: 24, label: 'cétose', note: 'Corps cétoniques en hausse, appétit souvent plus stable.',
+    desc: 'Le foie fabrique des corps cétoniques, que le cerveau utilise à la place du glucose. L’appétit est souvent plus stable.' },
+  { until: Infinity, label: 'jeûne prolongé', note: 'Au-delà de 24 h : à aborder avec prudence et de l’eau.',
+    desc: 'Autophagie et renouvellement cellulaire s’installent. À mener avec prudence : bois de l’eau et surveille ton ressenti.' },
 ];
 
 function phaseFor(hours) {
@@ -1290,6 +1292,7 @@ function updatePhaseCursor(hours, target) {
   const fill = $('#phaseFill');
   const badge = $('#phaseBadge');
   const hint = $('#phaseHint');
+  const desc = $('#phaseDesc');
 
   if (!(hours > 0)) {
     nameEl.textContent = 'Phase';
@@ -1297,6 +1300,7 @@ function updatePhaseCursor(hours, target) {
     badge.className = 'badge';
     fill.style.width = '0%';
     hint.textContent = 'Pas encore de jeûne en cours.';
+    if (desc) desc.textContent = 'Démarre un jeûne pour voir où tu en es et ce qui se passe dans ton corps.';
     return;
   }
 
@@ -1310,6 +1314,9 @@ function updatePhaseCursor(hours, target) {
   badge.textContent = fmtH(hours);
   badge.className = 'badge pulse';
   fill.style.width = `${Math.round(pct * 100)}%`;
+  // Ce que la phase veut dire, dit simplement : c'est la question qu'on se pose
+  // en regardant la barre d'avancement.
+  if (desc) desc.textContent = phase.desc;
 
   const remaining = to - hours;
   const next = idx + 1 < PHASES.length ? PHASES[idx + 1].label : null;
