@@ -102,6 +102,13 @@ def init_db() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 endpoint TEXT UNIQUE, p256dh TEXT, auth TEXT, created_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS meals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                items TEXT NOT NULL,
+                created_at TEXT
+            );
+
             CREATE TABLE IF NOT EXISTS weight_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 day TEXT NOT NULL UNIQUE,
@@ -998,57 +1005,17 @@ _SEARCH_LOCK = threading.Lock()
 # Aliments courants, valeurs de référence pour 100 g (kcal, protéines, glucides,
 # lipides, fibres). Sèment la table locale pour que la recherche soit instantanée
 # et fonctionne hors ligne — OpenFoodFacts reste un complément, pas la base.
-COMMON_FOODS: tuple[tuple[str, float, float, float, float, float], ...] = (
-    ("Courgette", 17, 1.2, 3.1, 0.3, 1.0),
-    ("Concombre", 15, 0.7, 3.6, 0.1, 0.5),
-    ("Tomate", 18, 0.9, 3.9, 0.2, 1.2),
-    ("Salade verte", 15, 1.4, 2.9, 0.2, 1.3),
-    ("Poivron", 26, 1.0, 6.0, 0.3, 2.1),
-    ("Brocoli", 34, 2.8, 6.6, 0.4, 2.6),
-    ("Haricots verts", 31, 1.8, 7.0, 0.1, 3.4),
-    ("Épinards", 23, 2.9, 3.6, 0.4, 2.2),
-    ("Champignons de Paris", 22, 3.1, 3.3, 0.3, 1.0),
-    ("Avocat", 160, 2.0, 8.5, 15.0, 6.7),
-    ("Carotte", 41, 0.9, 9.6, 0.2, 2.8),
-    ("Oignon", 40, 1.1, 9.3, 0.1, 1.7),
-    ("Œuf", 143, 12.6, 0.7, 9.5, 0.0),
-    ("Blanc de poulet", 165, 31.0, 0.0, 3.6, 0.0),
-    ("Côte de porc", 170, 21.0, 0.0, 9.0, 0.0),
-    ("Jambon blanc", 110, 20.0, 1.0, 3.0, 0.0),
-    ("Jambon sec", 250, 30.0, 0.5, 16.0, 0.0),
-    ("Thon au naturel", 116, 26.0, 0.0, 1.0, 0.0),
-    ("Saumon", 208, 20.0, 0.0, 13.0, 0.0),
-    ("Poisson blanc", 105, 23.0, 0.0, 1.0, 0.0),
-    ("Truite fumée", 157, 23.0, 0.0, 7.0, 0.0),
-    ("Saumon fumé", 180, 18.0, 0.0, 12.0, 0.0),
-    ("Sardines à l'huile", 208, 24.6, 0.0, 11.5, 0.0),
-    ("Maquereau", 205, 19.0, 0.0, 13.9, 0.0),
-    ("Crevettes", 99, 24.0, 0.2, 0.3, 0.0),
-    ("Tofu", 144, 15.0, 1.9, 8.7, 1.0),
-    ("Steak haché 5 %", 130, 21.0, 0.0, 5.0, 0.0),
-    ("Skyr nature", 60, 11.0, 4.0, 0.2, 0.0),
-    ("Fromage blanc 0 %", 47, 7.5, 4.0, 0.2, 0.0),
-    ("Mozzarella", 250, 18.0, 3.0, 19.0, 0.0),
-    ("Lentilles cuites", 116, 9.0, 20.0, 0.4, 7.9),
-    ("Soupe de lentilles", 65, 4.0, 9.0, 1.3, 2.8),
-    ("Soupe de légumes", 40, 1.5, 6.0, 1.0, 1.8),
-    ("Pois chiches cuits", 164, 8.9, 27.4, 2.6, 7.6),
-    ("Riz cuit", 130, 2.7, 28.0, 0.3, 0.4),
-    ("Pâtes cuites", 158, 5.8, 31.0, 0.9, 1.8),
-    ("Patate vapeur", 87, 2.0, 20.0, 0.1, 1.8),
-    ("Patate douce", 90, 2.0, 20.7, 0.2, 3.0),
-    ("Quinoa cuit", 120, 4.4, 21.3, 1.9, 2.8),
-    ("Pain complet", 247, 9.7, 41.0, 3.3, 6.8),
-    ("Flocons d'avoine", 372, 13.0, 60.0, 7.0, 10.0),
-    ("Pruneaux", 240, 2.2, 54.0, 0.4, 7.0),
-    ("Amandes", 579, 21.0, 21.6, 49.9, 12.5),
-    ("Noix", 654, 15.2, 13.7, 65.2, 6.7),
-    ("Beurre de cacahuète", 588, 25.0, 20.0, 50.0, 6.0),
-    ("Huile d'olive", 884, 0.0, 0.0, 100.0, 0.0),
-    ("Banane", 89, 1.1, 22.8, 0.3, 2.6),
-    ("Pomme", 52, 0.3, 13.8, 0.2, 2.4),
-    ("Orange", 47, 0.9, 11.8, 0.1, 2.4),
-    ("Chocolat noir 70 %", 598, 7.8, 45.9, 42.6, 10.9),
+# Catalogue de base — 194 aliments courants, valeurs pour 100 g. Chargé depuis
+# un JSON pour pouvoir l'enrichir sans toucher au code.
+_SEED_FILE = Path(__file__).with_name("foods_seed.json")
+try:
+    _SEED_RAW = json.loads(_SEED_FILE.read_text(encoding="utf-8"))
+except Exception:
+    _SEED_RAW = []
+
+COMMON_FOODS = tuple(
+    (e["name"], e["kcal"], e["protein"], e["carbs"], e["fat"], e["fiber"])
+    for e in _SEED_RAW
 )
 
 
@@ -1311,6 +1278,119 @@ def weight_add(body: WeightBody) -> dict:
             (day, round(body.kg, 1), body.note, now_iso()),
         )
     return {"ok": True, "day": day, "weight": body.kg}
+
+
+
+# ─────────────────────────── repas enregistrés ───────────────────────────
+class MealItem(BaseModel):
+    label: str
+    grams: float = 100
+    kcal: float = 0
+    protein: float = 0
+    carbs: float = 0
+    fat: float = 0
+    fiber: float = 0
+    food_id: Optional[int] = None
+
+
+class MealBody(BaseModel):
+    name: str
+    items: list[MealItem]
+
+
+class MealRename(BaseModel):
+    name: Optional[str] = None
+    items: Optional[list[MealItem]] = None
+
+
+def _meal_totals(items: list[dict]) -> dict:
+    out = {}
+    for k in ("kcal", "protein", "carbs", "fat", "fiber"):
+        out[k] = round(sum(float(i.get(k) or 0) for i in items), 1)
+    return out
+
+
+@app.get("/api/meals")
+def meals_list() -> list[dict]:
+    with db() as c:
+        rows = c.execute("SELECT * FROM meals ORDER BY name COLLATE NOCASE").fetchall()
+    out = []
+    for r in rows:
+        items = json.loads(r["items"] or "[]")
+        out.append({"id": r["id"], "name": r["name"], "items": items,
+                    "totals": _meal_totals(items), "created_at": r["created_at"]})
+    return out
+
+
+@app.post("/api/meals")
+def meals_create(body: MealBody) -> dict:
+    name = body.name.strip()
+    if not name or not body.items:
+        raise HTTPException(400, "nom et au moins un aliment requis")
+    with db() as c:
+        cur = c.execute(
+            "INSERT INTO meals(name, items, created_at) VALUES (?,?,?)",
+            (name[:80], json.dumps([i.model_dump() for i in body.items], ensure_ascii=False), now_iso()),
+        )
+    return {"ok": True, "id": cur.lastrowid}
+
+
+@app.patch("/api/meals/{meal_id}")
+def meals_update(meal_id: int, body: MealRename) -> dict:
+    with db() as c:
+        row = c.execute("SELECT * FROM meals WHERE id=?", (meal_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "repas inconnu")
+        name = (body.name or row["name"])[:80]
+        items = json.dumps([i.model_dump() for i in body.items], ensure_ascii=False) if body.items is not None else row["items"]
+        c.execute("UPDATE meals SET name=?, items=? WHERE id=?", (name, items, meal_id))
+    return {"ok": True}
+
+
+@app.delete("/api/meals/{meal_id}")
+def meals_delete(meal_id: int) -> dict:
+    with db() as c:
+        c.execute("DELETE FROM meals WHERE id=?", (meal_id,))
+    return {"ok": True}
+
+
+@app.post("/api/meals/{meal_id}/log")
+def meals_log(meal_id: int, day: Optional[str] = None, slot: str = "lunch") -> dict:
+    day = day or date.today().isoformat()
+    with db() as c:
+        row = c.execute("SELECT items FROM meals WHERE id=?", (meal_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "repas inconnu")
+        items = json.loads(row["items"])
+        target = slot if slot in ("breakfast", "lunch", "dinner", "snack") else "snack"
+        now = now_iso()
+        for i in items:
+            c.execute(
+                """INSERT INTO food_log(day,ts,label,food_id,grams,meal,kcal,protein,carbs,fat,fiber)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (day, now, i.get("label"), i.get("food_id"), i.get("grams", 100), target,
+                 i.get("kcal", 0), i.get("protein", 0), i.get("carbs", 0), i.get("fat", 0), i.get("fiber", 0)),
+            )
+    return {"ok": True, "added": len(items), "meal": target}
+
+
+@app.get("/api/foods/frequent")
+def foods_frequent(days: int = 60, limit: int = 12) -> list[dict]:
+    """Ce que l'utilisateur mange réellement : les aliments les plus journalisés."""
+    span = max(1, min(days, 365))
+    with db() as c:
+        rows = c.execute(
+            """SELECT label, COUNT(*) n, AVG(grams) g, AVG(kcal) k, AVG(protein) p,
+                      AVG(carbs) cb, AVG(fat) f, AVG(fiber) fb
+               FROM food_log WHERE day >= date('now', ?)
+               GROUP BY label ORDER BY n DESC, label LIMIT ?""",
+            (f"-{span} days", max(1, min(limit, 40))),
+        ).fetchall()
+    return [{"name": r["label"], "count": r["n"],
+             "grams": round(r["g"] or 0), "kcal": round((r["k"] or 0), 1),
+             "protein": round((r["p"] or 0), 1), "carbs": round((r["cb"] or 0), 1),
+             "fat": round((r["f"] or 0), 1), "fiber": round((r["fb"] or 0), 1),
+             "source": "history"} for r in rows]
 
 
 @app.get("/api/weight")

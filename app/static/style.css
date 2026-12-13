@@ -429,3 +429,17 @@ html,body{overscroll-behavior:none}
 /* ── détail de nuit déplié sous la ligne ── */
 #sleepList .night-open{list-style:none;margin:0 0 12px}
 #sleepList .night-open .card{margin-bottom:0}
+
+/* ── repas enregistrés & habitudes ── */
+.chips.wrap{flex-wrap:wrap;overflow:visible;gap:8px}
+.chip.freq{display:inline-flex;align-items:center;gap:6px}
+.chip.freq b{font-size:.68rem;color:var(--muted);font-weight:600}
+.saved-meal{display:flex;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid var(--border-soft)}
+.saved-meal:last-child{border-bottom:0}
+.saved-meal .li-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.li-add{width:34px;height:34px;border-radius:10px;border:1px solid var(--border);
+  background:var(--surface-2);color:var(--accent);font-size:1.1rem;line-height:1}
+.li-icon{width:30px;height:30px;border-radius:9px;border:1px solid var(--border-soft);
+  background:none;color:var(--muted)}
+.li-del.armed{background:#7f1d1d;color:#fecaca;border-color:#b91c1c}
+#mealSaveForm .input{flex:1;min-width:140px}

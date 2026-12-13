@@ -7,7 +7,7 @@
 <meta name="description" content="Vital — jeûne intermittent, nutrition et sommeil, auto-hébergé."/>
 <title>Vital</title>
 <link rel="manifest" href="manifest.webmanifest"/>
-<link rel="stylesheet" href="style.css?v=27"/>
+<link rel="stylesheet" href="style.css?v=28"/>
 <link rel="icon" href="icon.svg" type="image/svg+xml"/>
 </head>
 <body>
@@ -205,6 +205,27 @@
     <ul class="list results" id="searchResults"></ul>
     <input id="barcodeInput" type="hidden" />
     <video id="scanVideo" class="scan-video" playsinline muted hidden></video>
+
+    <div class="card" id="frequentCard">
+      <div class="card-head"><h2>Mes habitudes</h2></div>
+      <div class="chips wrap" id="frequentChips">
+        <span class="hint">Tes aliments fréquents apparaîtront ici.</span>
+      </div>
+    </div>
+
+    <div class="card" id="mealsCard">
+      <div class="card-head"><h2>Mes repas</h2><span class="badge" id="mealsBadge">—</span></div>
+      <ul class="list" id="mealList"><li class="empty">Aucun repas enregistré</li></ul>
+      <div class="links" id="mealSaveRow">
+        <button class="btn ghost" id="saveMealBtn">Enregistrer ce repas</button>
+      </div>
+      <div class="links" id="mealSaveForm" hidden>
+        <input class="input" id="mealName" placeholder="Nom du repas" maxlength="60" autocomplete="off"/>
+        <button class="btn" id="mealSaveOk">Enregistrer</button>
+        <button class="btn ghost" id="mealSaveCancel">Annuler</button>
+      </div>
+      <p class="hint" id="mealSaveHint">Enregistre le repas sélectionné pour le retrouver en un appui.</p>
+    </div>
     <p class="hint" id="scanHint" hidden></p>
 
     <div class="card hero-card">
@@ -339,6 +360,6 @@
 
 <script src="seed-foods.js"></script>
 <script src="local.js"></script>
-<script src="app.js?v=27"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>

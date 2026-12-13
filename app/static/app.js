@@ -541,6 +541,158 @@ function shiftDay(n) {
 $('#dayPrev').addEventListener('click', () => shiftDay(-1));
 $('#dayNext').addEventListener('click', () => shiftDay(1));
 
+/* ─────────────── REPAS ENREGISTRÉS & HABITUDES ─────────────── */
+async function loadMeals() {
+  try { renderMealList(await api('/api/meals')); } catch (e) { /* silencieux */ }
+}
+
+function renderMealList(meals) {
+  const ul = $('#mealList');
+  if (!ul) return;
+  const badge = $('#mealsBadge');
+  if (badge) badge.textContent = meals.length ? String(meals.length) : '—';
+  if (!meals.length) {
+    ul.innerHTML = '<li class="empty">Aucun repas enregistré</li>';
+    return;
+  }
+  ul.innerHTML = meals.map((m) => `
+    <li class="saved-meal">
+      <div class="li-main">
+        <span class="li-title">${esc(m.name)}</span>
+        <span class="li-sub">${Math.round(m.totals.kcal)} kcal · P ${Math.round(m.totals.protein)} · ${(m.items || []).length} aliment(s)</span>
+      </div>
+      <button class="li-add" data-log="${m.id}" aria-label="Ajouter à aujourd'hui">＋</button>
+      <button class="li-icon" data-edit="${m.id}" aria-label="Renommer">✎</button>
+      <button class="li-del" data-del="${m.id}" aria-label="Supprimer">✕</button>
+    </li>`).join('');
+
+  $$('#mealList [data-log]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      const r = await api(`/api/meals/${b.dataset.log}/log`, {
+        method: 'POST', body: { day: state.day, slot: state.meal },
+      });
+      toast(`${r.added} aliment(s) ajouté(s)`);
+      loadFood();
+    } catch (e) { toast(e.message); }
+  }));
+
+  $$('#mealList [data-edit]').forEach((b) => b.addEventListener('click', () => {
+    const m = meals.find((x) => String(x.id) === b.dataset.edit);
+    if (!m) return;
+    state.editingMeal = m.id;
+    $('#mealName').value = m.name;
+    $('#mealSaveRow').hidden = true;
+    $('#mealSaveForm').hidden = false;
+    $('#mealName').focus();
+  }));
+
+  // Suppression en deux appuis : `confirm()` n'existe pas dans le WebView.
+  $$('#mealList [data-del]').forEach((b) => b.addEventListener('click', async () => {
+    if (!b.dataset.armed) {
+      b.dataset.armed = '1';
+      b.textContent = '?';
+      b.classList.add('armed');
+      setTimeout(() => {
+        if (!b.isConnected) return;
+        delete b.dataset.armed;
+        b.textContent = '✕';
+        b.classList.remove('armed');
+      }, 3000);
+      return;
+    }
+    await api(`/api/meals/${b.dataset.del}`, { method: 'DELETE' });
+    toast('Repas supprimé');
+    loadMeals();
+  }));
+}
+
+async function loadFrequent() {
+  try {
+    const items = await api('/api/foods/frequent?limit=14');
+    const box = $('#frequentChips');
+    if (!box) return;
+    if (!items.length) {
+      box.innerHTML = '<span class="hint">Ajoute quelques aliments et tes habitudes apparaîtront ici.</span>';
+      return;
+    }
+    box.innerHTML = items.map((f, i) =>
+      `<button class="chip freq" data-freq="${i}">${esc(f.name)}<b>${f.count}</b></button>`).join('');
+    $$('#frequentChips [data-freq]').forEach((b) => b.addEventListener('click', async () => {
+      const f = items[Number(b.dataset.freq)];
+      try {
+        await api('/api/log', {
+          method: 'POST',
+          body: {
+            day: state.day, meal: state.meal, label: f.name, grams: f.grams,
+            kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, fiber: f.fiber,
+          },
+        });
+        toast(`${f.name} ajouté`);
+        loadFood();
+      } catch (e) { toast(e.message); }
+    }));
+  } catch (e) { /* silencieux */ }
+}
+
+function resetMealForm() {
+  state.editingMeal = null;
+  $('#mealSaveForm').hidden = true;
+  $('#mealSaveRow').hidden = false;
+  $('#mealName').value = '';
+  $('#mealSaveHint').textContent = 'Enregistre le repas sélectionné pour le retrouver en un appui.';
+}
+
+$('#saveMealBtn').addEventListener('click', () => {
+  // Si le repas sélectionné est vide, on prend celui qui contient réellement
+  // quelque chose : enregistrer un repas vide n'a aucun sens.
+  let entries = (state.today?.entries || []).filter((e) => e.meal === state.meal);
+  if (!entries.length) {
+    const alt = ['lunch', 'dinner', 'breakfast', 'snack']
+      .find((slot) => (state.today?.entries || []).some((e) => e.meal === slot));
+    if (alt) {
+      state.meal = alt;
+      renderMealChips();
+      entries = (state.today.entries || []).filter((e) => e.meal === alt);
+    }
+  }
+  if (!entries.length) { toast('Aucun aliment dans la journée'); return; }
+  state.editingMeal = null;
+  const label = (MEAL_ORDER.includes(state.meal) ? MEAL_INFO[state.meal].label : 'Repas');
+  $('#mealName').value = label;
+  $('#mealSaveRow').hidden = true;
+  $('#mealSaveForm').hidden = false;
+  $('#mealSaveHint').textContent = `${entries.length} aliment(s) · ${Math.round(entries.reduce((s, e) => s + (e.kcal || 0), 0))} kcal`;
+  $('#mealName').focus();
+});
+
+$('#mealSaveCancel').addEventListener('click', resetMealForm);
+
+$('#mealSaveOk').addEventListener('click', async () => {
+  const name = $('#mealName').value.trim();
+  if (!name) { toast('Donne un nom au repas'); return; }
+  try {
+    if (state.editingMeal) {
+      await api(`/api/meals/${state.editingMeal}`, { method: 'PATCH', body: { name } });
+      toast('Repas renommé');
+    } else {
+      const entries = (state.today?.entries || []).filter((e) => e.meal === state.meal);
+      await api('/api/meals', {
+        method: 'POST',
+        body: {
+          name,
+          items: entries.map((e) => ({
+            label: e.label, grams: e.grams, kcal: e.kcal, protein: e.protein,
+            carbs: e.carbs, fat: e.fat, fiber: e.fiber, food_id: e.food_id ?? null,
+          })),
+        },
+      });
+      toast('Repas enregistré');
+    }
+    resetMealForm();
+    loadMeals();
+  } catch (e) { toast(e.message); }
+});
+
 async function loadFood() {
   try {
     const day = await api(`/api/log?day=${state.day}`);
@@ -561,6 +713,8 @@ async function loadFood() {
 
     renderMeals(day.entries);
     renderMealChips();
+    loadMeals();
+    loadFrequent();
   } catch (e) { toast('Repas indisponible : ' + e.message); }
 }
 

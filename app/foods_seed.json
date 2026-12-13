@@ -1,0 +1,1554 @@
+[
+{
+"name": "Steak haché 5 %",
+"kcal": 130,
+"protein": 21.0,
+"carbs": 0.0,
+"fat": 5.0,
+"fiber": 0.0
+},
+{
+"name": "Steak haché 15 %",
+"kcal": 215,
+"protein": 19.0,
+"carbs": 0.0,
+"fat": 15.0,
+"fiber": 0.0
+},
+{
+"name": "Bœuf bourguignon",
+"kcal": 190,
+"protein": 18.0,
+"carbs": 4.0,
+"fat": 11.0,
+"fiber": 0.5
+},
+{
+"name": "Rosbif",
+"kcal": 180,
+"protein": 26.0,
+"carbs": 0.0,
+"fat": 8.0,
+"fiber": 0.0
+},
+{
+"name": "Blanc de poulet",
+"kcal": 165,
+"protein": 31.0,
+"carbs": 0.0,
+"fat": 3.6,
+"fiber": 0.0
+},
+{
+"name": "Cuisse de poulet",
+"kcal": 209,
+"protein": 26.0,
+"carbs": 0.0,
+"fat": 11.0,
+"fiber": 0.0
+},
+{
+"name": "Escalope de dinde",
+"kcal": 135,
+"protein": 29.0,
+"carbs": 0.0,
+"fat": 2.0,
+"fiber": 0.0
+},
+{
+"name": "Côte de porc",
+"kcal": 170,
+"protein": 21.0,
+"carbs": 0.0,
+"fat": 9.0,
+"fiber": 0.0
+},
+{
+"name": "Filet mignon de porc",
+"kcal": 143,
+"protein": 26.0,
+"carbs": 0.0,
+"fat": 4.0,
+"fiber": 0.0
+},
+{
+"name": "Jambon blanc",
+"kcal": 110,
+"protein": 20.0,
+"carbs": 1.0,
+"fat": 3.0,
+"fiber": 0.0
+},
+{
+"name": "Jambon sec",
+"kcal": 250,
+"protein": 30.0,
+"carbs": 0.5,
+"fat": 16.0,
+"fiber": 0.0
+},
+{
+"name": "Lardons",
+"kcal": 290,
+"protein": 16.0,
+"carbs": 0.5,
+"fat": 25.0,
+"fiber": 0.0
+},
+{
+"name": "Saucisse de Toulouse",
+"kcal": 280,
+"protein": 17.0,
+"carbs": 1.0,
+"fat": 23.0,
+"fiber": 0.0
+},
+{
+"name": "Merguez",
+"kcal": 300,
+"protein": 16.0,
+"carbs": 1.0,
+"fat": 26.0,
+"fiber": 0.0
+},
+{
+"name": "Agneau gigot",
+"kcal": 190,
+"protein": 25.0,
+"carbs": 0.0,
+"fat": 10.0,
+"fiber": 0.0
+},
+{
+"name": "Veau escalope",
+"kcal": 130,
+"protein": 26.0,
+"carbs": 0.0,
+"fat": 3.0,
+"fiber": 0.0
+},
+{
+"name": "Foie de veau",
+"kcal": 145,
+"protein": 20.0,
+"carbs": 3.0,
+"fat": 5.0,
+"fiber": 0.0
+},
+{
+"name": "Boudin noir",
+"kcal": 300,
+"protein": 15.0,
+"carbs": 2.0,
+"fat": 26.0,
+"fiber": 0.0
+},
+{
+"name": "Poulet rôti (peau)",
+"kcal": 220,
+"protein": 27.0,
+"carbs": 0.0,
+"fat": 12.0,
+"fiber": 0.0
+},
+{
+"name": "Cordon bleu",
+"kcal": 250,
+"protein": 18.0,
+"carbs": 14.0,
+"fat": 14.0,
+"fiber": 0.5
+},
+{
+"name": "Cabillaud",
+"kcal": 82,
+"protein": 18.0,
+"carbs": 0.0,
+"fat": 0.7,
+"fiber": 0.0
+},
+{
+"name": "Colin",
+"kcal": 90,
+"protein": 19.0,
+"carbs": 0.0,
+"fat": 1.2,
+"fiber": 0.0
+},
+{
+"name": "Saumon",
+"kcal": 208,
+"protein": 20.0,
+"carbs": 0.0,
+"fat": 13.0,
+"fiber": 0.0
+},
+{
+"name": "Saumon fumé",
+"kcal": 180,
+"protein": 18.0,
+"carbs": 0.0,
+"fat": 12.0,
+"fiber": 0.0
+},
+{
+"name": "Truite",
+"kcal": 148,
+"protein": 21.0,
+"carbs": 0.0,
+"fat": 7.0,
+"fiber": 0.0
+},
+{
+"name": "Truite fumée",
+"kcal": 157,
+"protein": 23.0,
+"carbs": 0.0,
+"fat": 7.0,
+"fiber": 0.0
+},
+{
+"name": "Thon frais",
+"kcal": 144,
+"protein": 23.0,
+"carbs": 0.0,
+"fat": 5.0,
+"fiber": 0.0
+},
+{
+"name": "Thon au naturel",
+"kcal": 116,
+"protein": 26.0,
+"carbs": 0.0,
+"fat": 1.0,
+"fiber": 0.0
+},
+{
+"name": "Thon à l'huile",
+"kcal": 200,
+"protein": 25.0,
+"carbs": 0.0,
+"fat": 11.0,
+"fiber": 0.0
+},
+{
+"name": "Sardines à l'huile",
+"kcal": 208,
+"protein": 24.6,
+"carbs": 0.0,
+"fat": 11.5,
+"fiber": 0.0
+},
+{
+"name": "Maquereau",
+"kcal": 205,
+"protein": 19.0,
+"carbs": 0.0,
+"fat": 13.9,
+"fiber": 0.0
+},
+{
+"name": "Hareng",
+"kcal": 158,
+"protein": 18.0,
+"carbs": 0.0,
+"fat": 9.0,
+"fiber": 0.0
+},
+{
+"name": "Dorade",
+"kcal": 96,
+"protein": 20.0,
+"carbs": 0.0,
+"fat": 1.7,
+"fiber": 0.0
+},
+{
+"name": "Bar",
+"kcal": 97,
+"protein": 19.5,
+"carbs": 0.0,
+"fat": 2.0,
+"fiber": 0.0
+},
+{
+"name": "Crevettes",
+"kcal": 99,
+"protein": 24.0,
+"carbs": 0.2,
+"fat": 0.3,
+"fiber": 0.0
+},
+{
+"name": "Moules",
+"kcal": 86,
+"protein": 12.0,
+"carbs": 3.7,
+"fat": 2.2,
+"fiber": 0.0
+},
+{
+"name": "Huîtres",
+"kcal": 68,
+"protein": 9.0,
+"carbs": 4.0,
+"fat": 2.0,
+"fiber": 0.0
+},
+{
+"name": "Surimi",
+"kcal": 99,
+"protein": 8.0,
+"carbs": 12.0,
+"fat": 1.5,
+"fiber": 0.0
+},
+{
+"name": "Poisson pané",
+"kcal": 220,
+"protein": 13.0,
+"carbs": 17.0,
+"fat": 11.0,
+"fiber": 0.5
+},
+{
+"name": "Anchois à l'huile",
+"kcal": 210,
+"protein": 29.0,
+"carbs": 0.0,
+"fat": 10.0,
+"fiber": 0.0
+},
+{
+"name": "Œuf",
+"kcal": 143,
+"protein": 12.6,
+"carbs": 0.7,
+"fat": 9.5,
+"fiber": 0.0
+},
+{
+"name": "Blanc d'œuf",
+"kcal": 52,
+"protein": 11.0,
+"carbs": 0.7,
+"fat": 0.2,
+"fiber": 0.0
+},
+{
+"name": "Omelette",
+"kcal": 154,
+"protein": 11.0,
+"carbs": 0.5,
+"fat": 11.5,
+"fiber": 0.0
+},
+{
+"name": "Lait entier",
+"kcal": 64,
+"protein": 3.3,
+"carbs": 4.7,
+"fat": 3.6,
+"fiber": 0.0
+},
+{
+"name": "Lait demi-écrémé",
+"kcal": 46,
+"protein": 3.3,
+"carbs": 4.8,
+"fat": 1.6,
+"fiber": 0.0
+},
+{
+"name": "Lait écrémé",
+"kcal": 34,
+"protein": 3.4,
+"carbs": 5.0,
+"fat": 0.1,
+"fiber": 0.0
+},
+{
+"name": "Yaourt nature",
+"kcal": 61,
+"protein": 3.5,
+"carbs": 4.7,
+"fat": 3.3,
+"fiber": 0.0
+},
+{
+"name": "Yaourt 0 %",
+"kcal": 45,
+"protein": 4.3,
+"carbs": 6.0,
+"fat": 0.1,
+"fiber": 0.0
+},
+{
+"name": "Yaourt grec",
+"kcal": 97,
+"protein": 4.0,
+"carbs": 3.6,
+"fat": 7.0,
+"fiber": 0.0
+},
+{
+"name": "Skyr nature",
+"kcal": 60,
+"protein": 11.0,
+"carbs": 4.0,
+"fat": 0.2,
+"fiber": 0.0
+},
+{
+"name": "Fromage blanc 0 %",
+"kcal": 47,
+"protein": 7.5,
+"carbs": 4.0,
+"fat": 0.2,
+"fiber": 0.0
+},
+{
+"name": "Fromage blanc 3 %",
+"kcal": 78,
+"protein": 7.0,
+"carbs": 4.0,
+"fat": 3.5,
+"fiber": 0.0
+},
+{
+"name": "Cottage cheese",
+"kcal": 98,
+"protein": 11.0,
+"carbs": 3.4,
+"fat": 4.3,
+"fiber": 0.0
+},
+{
+"name": "Mozzarella",
+"kcal": 250,
+"protein": 18.0,
+"carbs": 3.0,
+"fat": 19.0,
+"fiber": 0.0
+},
+{
+"name": "Emmental",
+"kcal": 380,
+"protein": 28.0,
+"carbs": 1.0,
+"fat": 29.0,
+"fiber": 0.0
+},
+{
+"name": "Comté",
+"kcal": 410,
+"protein": 27.0,
+"carbs": 0.5,
+"fat": 33.0,
+"fiber": 0.0
+},
+{
+"name": "Parmesan",
+"kcal": 392,
+"protein": 35.8,
+"carbs": 3.2,
+"fat": 25.8,
+"fiber": 0.0
+},
+{
+"name": "Chèvre frais",
+"kcal": 260,
+"protein": 15.0,
+"carbs": 3.0,
+"fat": 21.0,
+"fiber": 0.0
+},
+{
+"name": "Camembert",
+"kcal": 300,
+"protein": 20.0,
+"carbs": 0.5,
+"fat": 24.0,
+"fiber": 0.0
+},
+{
+"name": "Feta",
+"kcal": 264,
+"protein": 14.0,
+"carbs": 4.0,
+"fat": 21.0,
+"fiber": 0.0
+},
+{
+"name": "Ricotta",
+"kcal": 174,
+"protein": 11.0,
+"carbs": 3.0,
+"fat": 13.0,
+"fiber": 0.0
+},
+{
+"name": "Crème fraîche 30 %",
+"kcal": 292,
+"protein": 2.4,
+"carbs": 3.0,
+"fat": 30.0,
+"fiber": 0.0
+},
+{
+"name": "Crème fraîche 15 %",
+"kcal": 160,
+"protein": 2.4,
+"carbs": 3.5,
+"fat": 15.0,
+"fiber": 0.0
+},
+{
+"name": "Beurre",
+"kcal": 717,
+"protein": 0.9,
+"carbs": 0.1,
+"fat": 81.0,
+"fiber": 0.0
+},
+{
+"name": "Beurre allégé",
+"kcal": 400,
+"protein": 1.0,
+"carbs": 1.0,
+"fat": 44.0,
+"fiber": 0.0
+},
+{
+"name": "Petit-suisse",
+"kcal": 110,
+"protein": 8.0,
+"carbs": 3.0,
+"fat": 7.0,
+"fiber": 0.0
+},
+{
+"name": "Courgette",
+"kcal": 17,
+"protein": 1.2,
+"carbs": 3.1,
+"fat": 0.3,
+"fiber": 1.0
+},
+{
+"name": "Concombre",
+"kcal": 15,
+"protein": 0.7,
+"carbs": 3.6,
+"fat": 0.1,
+"fiber": 0.5
+},
+{
+"name": "Tomate",
+"kcal": 18,
+"protein": 0.9,
+"carbs": 3.9,
+"fat": 0.2,
+"fiber": 1.2
+},
+{
+"name": "Tomate cerise",
+"kcal": 20,
+"protein": 0.9,
+"carbs": 4.0,
+"fat": 0.2,
+"fiber": 1.2
+},
+{
+"name": "Poivron",
+"kcal": 26,
+"protein": 1.0,
+"carbs": 6.0,
+"fat": 0.3,
+"fiber": 2.1
+},
+{
+"name": "Aubergine",
+"kcal": 25,
+"protein": 1.0,
+"carbs": 6.0,
+"fat": 0.2,
+"fiber": 3.0
+},
+{
+"name": "Haricots verts",
+"kcal": 31,
+"protein": 1.8,
+"carbs": 7.0,
+"fat": 0.1,
+"fiber": 3.4
+},
+{
+"name": "Brocoli",
+"kcal": 34,
+"protein": 2.8,
+"carbs": 6.6,
+"fat": 0.4,
+"fiber": 2.6
+},
+{
+"name": "Chou-fleur",
+"kcal": 25,
+"protein": 1.9,
+"carbs": 5.0,
+"fat": 0.3,
+"fiber": 2.0
+},
+{
+"name": "Chou",
+"kcal": 25,
+"protein": 1.3,
+"carbs": 5.8,
+"fat": 0.1,
+"fiber": 2.5
+},
+{
+"name": "Carotte",
+"kcal": 41,
+"protein": 0.9,
+"carbs": 9.6,
+"fat": 0.2,
+"fiber": 2.8
+},
+{
+"name": "Oignon",
+"kcal": 40,
+"protein": 1.1,
+"carbs": 9.3,
+"fat": 0.1,
+"fiber": 1.7
+},
+{
+"name": "Ail",
+"kcal": 149,
+"protein": 6.4,
+"carbs": 33.0,
+"fat": 0.5,
+"fiber": 2.1
+},
+{
+"name": "Poireau",
+"kcal": 61,
+"protein": 1.5,
+"carbs": 14.0,
+"fat": 0.3,
+"fiber": 1.8
+},
+{
+"name": "Épinards",
+"kcal": 23,
+"protein": 2.9,
+"carbs": 3.6,
+"fat": 0.4,
+"fiber": 2.2
+},
+{
+"name": "Salade verte",
+"kcal": 15,
+"protein": 1.4,
+"carbs": 2.9,
+"fat": 0.2,
+"fiber": 1.3
+},
+{
+"name": "Roquette",
+"kcal": 25,
+"protein": 2.6,
+"carbs": 3.7,
+"fat": 0.7,
+"fiber": 1.6
+},
+{
+"name": "Mâche",
+"kcal": 21,
+"protein": 2.0,
+"carbs": 3.6,
+"fat": 0.4,
+"fiber": 1.5
+},
+{
+"name": "Champignons de Paris",
+"kcal": 22,
+"protein": 3.1,
+"carbs": 3.3,
+"fat": 0.3,
+"fiber": 1.0
+},
+{
+"name": "Petits pois",
+"kcal": 81,
+"protein": 5.4,
+"carbs": 14.0,
+"fat": 0.4,
+"fiber": 5.1
+},
+{
+"name": "Maïs",
+"kcal": 86,
+"protein": 3.3,
+"carbs": 19.0,
+"fat": 1.4,
+"fiber": 2.7
+},
+{
+"name": "Betterave",
+"kcal": 43,
+"protein": 1.6,
+"carbs": 10.0,
+"fat": 0.2,
+"fiber": 2.8
+},
+{
+"name": "Radis",
+"kcal": 16,
+"protein": 0.7,
+"carbs": 3.4,
+"fat": 0.1,
+"fiber": 1.6
+},
+{
+"name": "Céleri-rave",
+"kcal": 42,
+"protein": 1.5,
+"carbs": 9.0,
+"fat": 0.3,
+"fiber": 1.8
+},
+{
+"name": "Courge butternut",
+"kcal": 45,
+"protein": 1.0,
+"carbs": 12.0,
+"fat": 0.1,
+"fiber": 2.0
+},
+{
+"name": "Patate douce",
+"kcal": 90,
+"protein": 2.0,
+"carbs": 20.7,
+"fat": 0.2,
+"fiber": 3.0
+},
+{
+"name": "Pomme de terre vapeur",
+"kcal": 87,
+"protein": 2.0,
+"carbs": 20.0,
+"fat": 0.1,
+"fiber": 1.8
+},
+{
+"name": "Purée de pommes de terre",
+"kcal": 108,
+"protein": 2.0,
+"carbs": 15.0,
+"fat": 4.0,
+"fiber": 1.5
+},
+{
+"name": "Frites",
+"kcal": 312,
+"protein": 3.4,
+"carbs": 41.0,
+"fat": 15.0,
+"fiber": 3.8
+},
+{
+"name": "Ratatouille",
+"kcal": 55,
+"protein": 1.2,
+"carbs": 7.0,
+"fat": 2.5,
+"fiber": 2.5
+},
+{
+"name": "Poêlée de légumes",
+"kcal": 60,
+"protein": 2.0,
+"carbs": 7.0,
+"fat": 2.5,
+"fiber": 2.5
+},
+{
+"name": "Gaspacho",
+"kcal": 40,
+"protein": 1.0,
+"carbs": 7.0,
+"fat": 1.0,
+"fiber": 1.5
+},
+{
+"name": "Pomme",
+"kcal": 52,
+"protein": 0.3,
+"carbs": 13.8,
+"fat": 0.2,
+"fiber": 2.4
+},
+{
+"name": "Banane",
+"kcal": 89,
+"protein": 1.1,
+"carbs": 22.8,
+"fat": 0.3,
+"fiber": 2.6
+},
+{
+"name": "Orange",
+"kcal": 47,
+"protein": 0.9,
+"carbs": 11.8,
+"fat": 0.1,
+"fiber": 2.4
+},
+{
+"name": "Clémentine",
+"kcal": 47,
+"protein": 0.9,
+"carbs": 12.0,
+"fat": 0.2,
+"fiber": 1.7
+},
+{
+"name": "Fraise",
+"kcal": 32,
+"protein": 0.7,
+"carbs": 7.7,
+"fat": 0.3,
+"fiber": 2.0
+},
+{
+"name": "Framboise",
+"kcal": 52,
+"protein": 1.2,
+"carbs": 12.0,
+"fat": 0.7,
+"fiber": 6.5
+},
+{
+"name": "Myrtille",
+"kcal": 57,
+"protein": 0.7,
+"carbs": 14.5,
+"fat": 0.3,
+"fiber": 2.4
+},
+{
+"name": "Raisin",
+"kcal": 69,
+"protein": 0.7,
+"carbs": 18.0,
+"fat": 0.2,
+"fiber": 0.9
+},
+{
+"name": "Poire",
+"kcal": 57,
+"protein": 0.4,
+"carbs": 15.0,
+"fat": 0.1,
+"fiber": 3.1
+},
+{
+"name": "Pêche",
+"kcal": 39,
+"protein": 0.9,
+"carbs": 9.5,
+"fat": 0.3,
+"fiber": 1.5
+},
+{
+"name": "Abricot",
+"kcal": 48,
+"protein": 1.4,
+"carbs": 11.0,
+"fat": 0.4,
+"fiber": 2.0
+},
+{
+"name": "Kiwi",
+"kcal": 61,
+"protein": 1.1,
+"carbs": 14.7,
+"fat": 0.5,
+"fiber": 3.0
+},
+{
+"name": "Melon",
+"kcal": 34,
+"protein": 0.8,
+"carbs": 8.0,
+"fat": 0.2,
+"fiber": 0.9
+},
+{
+"name": "Pastèque",
+"kcal": 30,
+"protein": 0.6,
+"carbs": 7.6,
+"fat": 0.2,
+"fiber": 0.4
+},
+{
+"name": "Ananas",
+"kcal": 50,
+"protein": 0.5,
+"carbs": 13.1,
+"fat": 0.1,
+"fiber": 1.4
+},
+{
+"name": "Mangue",
+"kcal": 60,
+"protein": 0.8,
+"carbs": 15.0,
+"fat": 0.4,
+"fiber": 1.6
+},
+{
+"name": "Citron",
+"kcal": 29,
+"protein": 1.1,
+"carbs": 9.3,
+"fat": 0.3,
+"fiber": 2.8
+},
+{
+"name": "Prune",
+"kcal": 46,
+"protein": 0.7,
+"carbs": 11.4,
+"fat": 0.3,
+"fiber": 1.4
+},
+{
+"name": "Figue",
+"kcal": 74,
+"protein": 0.8,
+"carbs": 19.0,
+"fat": 0.3,
+"fiber": 2.9
+},
+{
+"name": "Dattes",
+"kcal": 282,
+"protein": 2.5,
+"carbs": 75.0,
+"fat": 0.4,
+"fiber": 8.0
+},
+{
+"name": "Pruneaux",
+"kcal": 240,
+"protein": 2.2,
+"carbs": 54.0,
+"fat": 0.4,
+"fiber": 7.0
+},
+{
+"name": "Avocat",
+"kcal": 160,
+"protein": 2.0,
+"carbs": 8.5,
+"fat": 15.0,
+"fiber": 6.7
+},
+{
+"name": "Compote sans sucre",
+"kcal": 43,
+"protein": 0.2,
+"carbs": 10.5,
+"fat": 0.1,
+"fiber": 1.5
+},
+{
+"name": "Riz blanc cuit",
+"kcal": 130,
+"protein": 2.7,
+"carbs": 28.0,
+"fat": 0.3,
+"fiber": 0.4
+},
+{
+"name": "Riz complet cuit",
+"kcal": 123,
+"protein": 2.7,
+"carbs": 25.6,
+"fat": 1.0,
+"fiber": 1.6
+},
+{
+"name": "Pâtes cuites",
+"kcal": 158,
+"protein": 5.8,
+"carbs": 31.0,
+"fat": 0.9,
+"fiber": 1.8
+},
+{
+"name": "Pâtes complètes cuites",
+"kcal": 149,
+"protein": 5.5,
+"carbs": 30.0,
+"fat": 1.0,
+"fiber": 3.5
+},
+{
+"name": "Quinoa cuit",
+"kcal": 120,
+"protein": 4.4,
+"carbs": 21.3,
+"fat": 1.9,
+"fiber": 2.8
+},
+{
+"name": "Boulgour cuit",
+"kcal": 83,
+"protein": 3.1,
+"carbs": 18.6,
+"fat": 0.2,
+"fiber": 4.5
+},
+{
+"name": "Semoule cuite",
+"kcal": 112,
+"protein": 3.8,
+"carbs": 23.2,
+"fat": 0.2,
+"fiber": 1.4
+},
+{
+"name": "Pain blanc",
+"kcal": 265,
+"protein": 9.0,
+"carbs": 49.0,
+"fat": 3.2,
+"fiber": 2.7
+},
+{
+"name": "Pain complet",
+"kcal": 247,
+"protein": 9.7,
+"carbs": 41.0,
+"fat": 3.3,
+"fiber": 6.8
+},
+{
+"name": "Pain de seigle",
+"kcal": 259,
+"protein": 8.5,
+"carbs": 48.0,
+"fat": 3.3,
+"fiber": 5.8
+},
+{
+"name": "Baguette",
+"kcal": 274,
+"protein": 9.0,
+"carbs": 55.0,
+"fat": 1.2,
+"fiber": 2.7
+},
+{
+"name": "Biscotte",
+"kcal": 390,
+"protein": 11.0,
+"carbs": 74.0,
+"fat": 5.0,
+"fiber": 4.0
+},
+{
+"name": "Flocons d'avoine",
+"kcal": 372,
+"protein": 13.0,
+"carbs": 60.0,
+"fat": 7.0,
+"fiber": 10.0
+},
+{
+"name": "Muesli",
+"kcal": 360,
+"protein": 9.0,
+"carbs": 64.0,
+"fat": 7.0,
+"fiber": 8.0
+},
+{
+"name": "Lentilles cuites",
+"kcal": 116,
+"protein": 9.0,
+"carbs": 20.0,
+"fat": 0.4,
+"fiber": 7.9
+},
+{
+"name": "Pois chiches cuits",
+"kcal": 164,
+"protein": 8.9,
+"carbs": 27.4,
+"fat": 2.6,
+"fiber": 7.6
+},
+{
+"name": "Haricots rouges cuits",
+"kcal": 127,
+"protein": 8.7,
+"carbs": 22.8,
+"fat": 0.5,
+"fiber": 6.4
+},
+{
+"name": "Pois cassés cuits",
+"kcal": 118,
+"protein": 8.3,
+"carbs": 21.0,
+"fat": 0.4,
+"fiber": 8.3
+},
+{
+"name": "Tofu",
+"kcal": 144,
+"protein": 15.0,
+"carbs": 1.9,
+"fat": 8.7,
+"fiber": 1.0
+},
+{
+"name": "Tempeh",
+"kcal": 192,
+"protein": 20.0,
+"carbs": 7.6,
+"fat": 11.0,
+"fiber": 3.0
+},
+{
+"name": "Couscous cuit",
+"kcal": 112,
+"protein": 3.8,
+"carbs": 23.0,
+"fat": 0.2,
+"fiber": 1.4
+},
+{
+"name": "Nouilles instantanées",
+"kcal": 450,
+"protein": 9.0,
+"carbs": 60.0,
+"fat": 19.0,
+"fiber": 2.0
+},
+{
+"name": "Huile d'olive",
+"kcal": 884,
+"protein": 0.0,
+"carbs": 0.0,
+"fat": 100.0,
+"fiber": 0.0
+},
+{
+"name": "Huile de colza",
+"kcal": 884,
+"protein": 0.0,
+"carbs": 0.0,
+"fat": 100.0,
+"fiber": 0.0
+},
+{
+"name": "Huile de tournesol",
+"kcal": 884,
+"protein": 0.0,
+"carbs": 0.0,
+"fat": 100.0,
+"fiber": 0.0
+},
+{
+"name": "Margarine",
+"kcal": 720,
+"protein": 0.5,
+"carbs": 0.5,
+"fat": 80.0,
+"fiber": 0.0
+},
+{
+"name": "Amandes",
+"kcal": 579,
+"protein": 21.0,
+"carbs": 21.6,
+"fat": 49.9,
+"fiber": 12.5
+},
+{
+"name": "Noix",
+"kcal": 654,
+"protein": 15.2,
+"carbs": 13.7,
+"fat": 65.2,
+"fiber": 6.7
+},
+{
+"name": "Noisettes",
+"kcal": 628,
+"protein": 15.0,
+"carbs": 16.7,
+"fat": 60.8,
+"fiber": 9.7
+},
+{
+"name": "Cacahuètes",
+"kcal": 567,
+"protein": 25.8,
+"carbs": 16.1,
+"fat": 49.2,
+"fiber": 8.5
+},
+{
+"name": "Beurre de cacahuète",
+"kcal": 588,
+"protein": 25.0,
+"carbs": 20.0,
+"fat": 50.0,
+"fiber": 6.0
+},
+{
+"name": "Tahini",
+"kcal": 595,
+"protein": 17.0,
+"carbs": 21.0,
+"fat": 53.0,
+"fiber": 9.3
+},
+{
+"name": "Graines de chia",
+"kcal": 486,
+"protein": 16.5,
+"carbs": 42.1,
+"fat": 30.7,
+"fiber": 34.4
+},
+{
+"name": "Graines de lin",
+"kcal": 534,
+"protein": 18.3,
+"carbs": 28.9,
+"fat": 42.2,
+"fiber": 27.3
+},
+{
+"name": "Olives",
+"kcal": 145,
+"protein": 1.0,
+"carbs": 3.8,
+"fat": 15.0,
+"fiber": 3.2
+},
+{
+"name": "Miel",
+"kcal": 304,
+"protein": 0.3,
+"carbs": 82.4,
+"fat": 0.0,
+"fiber": 0.0
+},
+{
+"name": "Confiture",
+"kcal": 250,
+"protein": 0.4,
+"carbs": 61.0,
+"fat": 0.1,
+"fiber": 1.0
+},
+{
+"name": "Chocolat noir 70 %",
+"kcal": 598,
+"protein": 7.8,
+"carbs": 45.9,
+"fat": 42.6,
+"fiber": 10.9
+},
+{
+"name": "Chocolat au lait",
+"kcal": 535,
+"protein": 7.7,
+"carbs": 58.0,
+"fat": 29.7,
+"fiber": 3.4
+},
+{
+"name": "Sucre",
+"kcal": 400,
+"protein": 0.0,
+"carbs": 100.0,
+"fat": 0.0,
+"fiber": 0.0
+},
+{
+"name": "Biscuit sablé",
+"kcal": 480,
+"protein": 6.0,
+"carbs": 68.0,
+"fat": 20.0,
+"fiber": 2.0
+},
+{
+"name": "Pain au chocolat",
+"kcal": 410,
+"protein": 7.5,
+"carbs": 45.0,
+"fat": 22.0,
+"fiber": 2.0
+},
+{
+"name": "Croissant",
+"kcal": 406,
+"protein": 8.0,
+"carbs": 45.0,
+"fat": 21.0,
+"fiber": 2.5
+},
+{
+"name": "Glace vanille",
+"kcal": 207,
+"protein": 3.5,
+"carbs": 24.0,
+"fat": 11.0,
+"fiber": 0.5
+},
+{
+"name": "Barre de céréales",
+"kcal": 420,
+"protein": 6.0,
+"carbs": 66.0,
+"fat": 14.0,
+"fiber": 4.0
+},
+{
+"name": "Jus d'orange",
+"kcal": 45,
+"protein": 0.7,
+"carbs": 10.4,
+"fat": 0.2,
+"fiber": 0.2
+},
+{
+"name": "Soda",
+"kcal": 42,
+"protein": 0.0,
+"carbs": 10.6,
+"fat": 0.0,
+"fiber": 0.0
+},
+{
+"name": "Café noir",
+"kcal": 2,
+"protein": 0.1,
+"carbs": 0.0,
+"fat": 0.0,
+"fiber": 0.0
+},
+{
+"name": "Thé",
+"kcal": 1,
+"protein": 0.0,
+"carbs": 0.2,
+"fat": 0.0,
+"fiber": 0.0
+},
+{
+"name": "Lait d'amande",
+"kcal": 24,
+"protein": 0.5,
+"carbs": 3.0,
+"fat": 1.1,
+"fiber": 0.4
+},
+{
+"name": "Lait de soja",
+"kcal": 45,
+"protein": 3.3,
+"carbs": 1.8,
+"fat": 2.5,
+"fiber": 0.6
+},
+{
+"name": "Bière",
+"kcal": 43,
+"protein": 0.5,
+"carbs": 3.6,
+"fat": 0.0,
+"fiber": 0.0
+},
+{
+"name": "Vin rouge",
+"kcal": 85,
+"protein": 0.1,
+"carbs": 2.6,
+"fat": 0.0,
+"fiber": 0.0
+},
+{
+"name": "Coca zéro",
+"kcal": 0.3,
+"protein": 0.0,
+"carbs": 0.0,
+"fat": 0.0,
+"fiber": 0.0
+},
+{
+"name": "Eau pétillante",
+"kcal": 0,
+"protein": 0.0,
+"carbs": 0.0,
+"fat": 0.0,
+"fiber": 0.0
+},
+{
+"name": "Soupe de légumes",
+"kcal": 40,
+"protein": 1.5,
+"carbs": 6.0,
+"fat": 1.0,
+"fiber": 1.8
+},
+{
+"name": "Soupe de lentilles",
+"kcal": 65,
+"protein": 4.0,
+"carbs": 9.0,
+"fat": 1.3,
+"fiber": 2.8
+},
+{
+"name": "Soupe à l'oignon",
+"kcal": 55,
+"protein": 2.0,
+"carbs": 6.0,
+"fat": 2.5,
+"fiber": 1.0
+},
+{
+"name": "Quiche lorraine",
+"kcal": 290,
+"protein": 11.0,
+"carbs": 20.0,
+"fat": 18.0,
+"fiber": 1.0
+},
+{
+"name": "Pizza margherita",
+"kcal": 266,
+"protein": 11.0,
+"carbs": 33.0,
+"fat": 10.0,
+"fiber": 2.3
+},
+{
+"name": "Lasagnes",
+"kcal": 160,
+"protein": 9.0,
+"carbs": 15.0,
+"fat": 7.0,
+"fiber": 1.5
+},
+{
+"name": "Hachis parmentier",
+"kcal": 130,
+"protein": 8.0,
+"carbs": 13.0,
+"fat": 5.0,
+"fiber": 1.3
+},
+{
+"name": "Couscous royal",
+"kcal": 160,
+"protein": 8.0,
+"carbs": 18.0,
+"fat": 6.0,
+"fiber": 3.0
+},
+{
+"name": "Riz cantonais",
+"kcal": 165,
+"protein": 6.0,
+"carbs": 23.0,
+"fat": 5.0,
+"fiber": 1.2
+},
+{
+"name": "Sandwich jambon-beurre",
+"kcal": 240,
+"protein": 10.0,
+"carbs": 30.0,
+"fat": 9.0,
+"fiber": 2.0
+},
+{
+"name": "Croque-monsieur",
+"kcal": 280,
+"protein": 14.0,
+"carbs": 25.0,
+"fat": 14.0,
+"fiber": 1.5
+},
+{
+"name": "Salade César",
+"kcal": 180,
+"protein": 9.0,
+"carbs": 6.0,
+"fat": 13.0,
+"fiber": 1.5
+},
+{
+"name": "Taboulé",
+"kcal": 150,
+"protein": 3.5,
+"carbs": 22.0,
+"fat": 5.0,
+"fiber": 2.5
+},
+{
+"name": "Paella",
+"kcal": 158,
+"protein": 8.0,
+"carbs": 20.0,
+"fat": 5.0,
+"fiber": 1.5
+},
+{
+"name": "Gratin dauphinois",
+"kcal": 180,
+"protein": 3.0,
+"carbs": 16.0,
+"fat": 11.0,
+"fiber": 1.2
+},
+{
+"name": "Chili con carne",
+"kcal": 130,
+"protein": 9.0,
+"carbs": 11.0,
+"fat": 5.0,
+"fiber": 3.0
+},
+{
+"name": "Curry de poulet",
+"kcal": 150,
+"protein": 12.0,
+"carbs": 6.0,
+"fat": 9.0,
+"fiber": 1.5
+},
+{
+"name": "Wrap poulet",
+"kcal": 220,
+"protein": 11.0,
+"carbs": 24.0,
+"fat": 9.0,
+"fiber": 2.0
+}
+]

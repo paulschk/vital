@@ -16,8 +16,8 @@
   if (!localMode) return;
 
   const DB_NAME = 'vital';
-  const DB_VERSION = 1;
-  const STORES = ['fasting', 'food_log', 'foods', 'weight', 'sleep_nights', 'settings'];
+  const DB_VERSION = 2;
+  const STORES = ['fasting', 'food_log', 'foods', 'meals', 'weight', 'sleep_nights', 'settings'];
 
   let dbPromise = null;
 
@@ -39,6 +39,7 @@
           const s = db.createObjectStore('foods', { keyPath: 'id', autoIncrement: true });
           s.createIndex('name', 'name');
         }
+        if (!db.objectStoreNames.contains('meals')) db.createObjectStore('meals', { keyPath: 'id', autoIncrement: true });
         if (!db.objectStoreNames.contains('weight')) db.createObjectStore('weight', { keyPath: 'day' });
         if (!db.objectStoreNames.contains('sleep_nights')) db.createObjectStore('sleep_nights', { keyPath: 'night_date' });
         if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'k' });
@@ -818,6 +819,100 @@
   route('GET', /^\/api\/sleep\/status$/, sleepStatus);
   route('GET', /^\/api\/sleep\/night\/([^/]+)$/, async (m, q, body, groups) =>
     sleepNight(decodeURIComponent(groups[0])));
+
+
+  /* ─────────────── repas enregistrés ─────────────── */
+  const mealTotals = (items) => {
+    const out = { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
+    for (const i of items) for (const k of Object.keys(out)) out[k] += Number(i[k]) || 0;
+    for (const k of Object.keys(out)) out[k] = round1(out[k]);
+    return out;
+  };
+
+  route('GET', /^\/api\/meals$/, async () => {
+    const rows = await all('meals');
+    return rows
+      .map((m) => ({ ...m, totals: mealTotals(m.items || []) }))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'fr'));
+  });
+
+  route('POST', /^\/api\/meals$/, async (m, q, body) => {
+    const name = String(body.name || '').trim();
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (!name || !items.length) throw err(400, 'nom et au moins un aliment requis');
+    const db = await openDb();
+    const id = await new Promise((resolve, reject) => {
+      const t = db.transaction('meals', 'readwrite');
+      const req = t.objectStore('meals').add({ name: name.slice(0, 80), items, created_at: localISO() });
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return { ok: true, id };
+  });
+
+  route('PATCH', /^\/api\/meals\/(\d+)$/, async (m, q, body, groups) => {
+    const id = Number(groups[0]);
+    const row = await get('meals', id);
+    if (!row) throw err(404, 'repas inconnu');
+    if (body.name) row.name = String(body.name).slice(0, 80);
+    if (Array.isArray(body.items)) row.items = body.items;
+    await put('meals', row);
+    return { ok: true };
+  });
+
+  route('DELETE', /^\/api\/meals\/(\d+)$/, async (m, q, body, groups) => {
+    await del('meals', Number(groups[0]));
+    return { ok: true };
+  });
+
+  route('POST', /^\/api\/meals\/(\d+)\/log$/, async (m, q, body, groups) => {
+    const row = await get('meals', Number(groups[0]));
+    if (!row) throw err(404, 'repas inconnu');
+    const day = (body && body.day) || dayOf();
+    const slot = ['breakfast', 'lunch', 'dinner', 'snack'].includes(String(body && body.slot))
+      ? String(body.slot) : 'lunch';
+    const now = localISO();
+    for (const i of row.items || []) {
+      await put('food_log', {
+        day, ts: now, label: i.label || 'Aliment', food_id: i.food_id ?? null,
+        grams: Number(i.grams) || 100, meal: slot,
+        kcal: Number(i.kcal) || 0, protein: Number(i.protein) || 0,
+        carbs: Number(i.carbs) || 0, fat: Number(i.fat) || 0, fiber: Number(i.fiber) || 0,
+      });
+    }
+    return { ok: true, added: (row.items || []).length, meal: slot };
+  });
+
+  /* Ce que l'utilisateur mange réellement : fréquence dans le journal. */
+  route('GET', /^\/api\/foods\/frequent$/, async (m, q) => {
+    const days = Number(q.get('days')) || 60;
+    const limit = Math.min(Number(q.get('limit')) || 12, 40);
+    const since = Date.now() - days * 864e5;
+    const entries = (await all('food_log')).filter((e) => {
+      const t = new Date(e.ts || `${e.day}T12:00:00`).getTime();
+      return t >= since;
+    });
+    const agg = new Map();
+    for (const e of entries) {
+      const key = (e.label || '').toLowerCase();
+      if (!key) continue;
+      const cur = agg.get(key) || { name: e.label, count: 0, grams: 0, kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
+      cur.count += 1;
+      for (const k of ['grams', 'kcal', 'protein', 'carbs', 'fat', 'fiber']) cur[k] += Number(e[k]) || 0;
+      agg.set(key, cur);
+    }
+    return [...agg.values()]
+      .map((x) => ({
+        name: x.name, count: x.count,
+        grams: Math.round(x.grams / x.count), kcal: round1(x.kcal / x.count),
+        protein: round1(x.protein / x.count), carbs: round1(x.carbs / x.count),
+        fat: round1(x.fat / x.count), fiber: round1(x.fiber / x.count),
+        source: 'history',
+      }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, limit);
+  });
+
 
   /* mise à jour : interrogée directement depuis GitHub, sans serveur */
   route('GET', /^\/api\/update$/, async () => {
