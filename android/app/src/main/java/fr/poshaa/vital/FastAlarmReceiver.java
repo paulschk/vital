@@ -42,6 +42,9 @@ public class FastAlarmReceiver extends BroadcastReceiver {
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.notify(101, b.build());
 
+        // Le jeûne est terminé : la notification persistante n'a plus lieu d'être.
+        FastNotifier.cancel(context);
+
         context.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
                 .edit().remove(MainActivity.KEY_TARGET).apply();
     }

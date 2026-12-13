@@ -19,7 +19,9 @@ import android.webkit.WebViewClient;
 
 import androidx.webkit.WebViewAssetLoader;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import android.widget.FrameLayout;
 import android.Manifest;
 import android.content.pm.PackageManager;
 
@@ -77,17 +79,23 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new SleepBridge(this), "VitalSaa");
         web.addJavascriptInterface(new NativeBridge(this), "VitalNative");
 
-        setContentView(web);
+        FrameLayout root = new FrameLayout(this);
+        root.addView(web, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
 
-        // Android 15+ (targetSdk 35/36) impose l'affichage bord à bout : sans
-        // insets, la barre d'onglets passe SOUS la barre de navigation système et
-        // semble disparaître. On réserve l'espace des barres sur la WebView.
-        ViewCompat.setOnApplyWindowInsetsListener(web, (v, insets) -> {
+        // targetSdk 36 impose l'affichage bord à bord. On le declare explicitement,
+        // puis on reserve l'espace des barres systeme sur la WebView : sans cela,
+        // l'en-tete passe sous la barre d'etat et la barre d'onglets sous la barre
+        // de navigation.
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             androidx.core.graphics.Insets bars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return insets;
+            web.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
         });
+        ViewCompat.requestApplyInsets(root);
 
         web.loadUrl("https://appassets.androidplatform.net/assets/index.html?local=1");
     }
@@ -173,11 +181,27 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void scheduleFast(String targetMs, String title, String body) {
-            long t;
-            try { t = Long.parseLong(targetMs); } catch (NumberFormatException e) { return; }
-            if (t <= System.currentTimeMillis()) { cancel(ctx); return; }
-            schedule(ctx, t, title, body);
+        public void scheduleFast(String t, String title, String body) {
+            long when;
+            try { when = Long.parseLong(t); } catch (NumberFormatException e) { return; }
+            if (when <= System.currentTimeMillis()) { cancel(ctx); return; }
+            schedule(ctx, when, title, body);
+        }
+
+        /** Notification persistante : minuteur système + phase courante. */
+        @JavascriptInterface
+        public void fastStart(String startMs, String protocolHours) {
+            long start;
+            double target = 16;
+            try { start = Long.parseLong(startMs); } catch (NumberFormatException e) { return; }
+            try { target = Double.parseDouble(protocolHours); } catch (NumberFormatException ignored) { }
+            FastNotifier.show(ctx, start, target);
+        }
+
+        @JavascriptInterface
+        public void fastStop() {
+            FastNotifier.cancel(ctx);
+            cancel(ctx);
         }
 
         @JavascriptInterface

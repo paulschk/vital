@@ -17,5 +17,7 @@ public class BootReceiver extends BroadcastReceiver {
         MainActivity.schedule(context, target,
                 p.getString(MainActivity.KEY_TITLE, "Jeûne terminé"),
                 p.getString(MainActivity.KEY_BODY, "Ta fenêtre alimentaire est ouverte."));
+        // La notification persistante a perdu son réveil de palier : on la repose.
+        FastNotifier.refresh(context);
     }
 }

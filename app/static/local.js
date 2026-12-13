@@ -201,23 +201,32 @@
     };
   }
 
-  /* Planifie la notification de fin de jeûne (ou l'annule). */
+  /* Notification persistante (minuteur + phase) et alerte de fin. */
   async function syncFastNotification() {
     const bridge = window.VitalNative;
-    if (!bridge || !bridge.scheduleFast) return;
+    if (!bridge) return;
     try {
       const cur = await currentFast();
-      if (!cur) { if (bridge.cancelFast) bridge.cancelFast(); return; }
+      if (!cur) {
+        if (bridge.fastStop) bridge.fastStop();
+        else if (bridge.cancelFast) bridge.cancelFast();
+        return;
+      }
       const start = new Date(cur.started_at).getTime();
-      const target = start + (Number(cur.protocol_hours) || 16) * 36e5;
-      const winAt = target;
-      if (target <= Date.now()) { if (bridge.cancelFast) bridge.cancelFast(); return; }
-      bridge.scheduleFast(
-        String(winAt),
-        'Jeûne terminé',
-        `Objectif de ${Number(cur.protocol_hours) || 16} h atteint — fenêtre alimentaire ouverte.`,
-      );
-    } catch (e) { /* le pont ne doit jamais casser l'UI */ }
+      const proto = Number(cur.protocol_hours) || 16;
+      const target = start + proto * 36e5;
+
+      if (bridge.fastStart) bridge.fastStart(String(start), String(proto));
+
+      if (target <= Date.now()) return;
+      if (bridge.scheduleFast) {
+        bridge.scheduleFast(
+          String(target),
+          "Jeûne terminé",
+          "Objectif de " + proto + " h atteint — fenêtre alimentaire ouverte.",
+        );
+      }
+    } catch (e) { /* ignore */ }
   }
 
   /* ─────────────── journal ─────────────── */
@@ -233,23 +242,119 @@
 
   /* ─────────────── décodage des phases ─────────────── */
   /* Sleep as Android horodate ses transitions dans la colonne `events` :
-     DEEP_START / DEEP_END / LIGHT_START / REM_START / AWAKE_START… On accepte
-     les variantes d'écriture (séparateur -, _, espace) et les timestamps en
-     secondes comme en millisecondes. */
-  const PHASE_EVENT_RE = /(DEEP|LIGHT|REM|AWAKE|BROKEN)[\s_-]+(START|END)\D{0,4}(\d{10,13})/gi;
+     DEEP_START / DEEP_END / LIGHT_START / REM_START / AWAKE_START… L'encodage
+     exact varie selon la version, donc on essaie plusieurs écritures :
+       - étiquette puis horodatage (DEEP_START-1734000000000)
+       - horodatage puis étiquette (1734000000000,DEEP_START)
+       - JSON (label/label + timestamp/time)
+     Le premier passage qui trouve des transitions gagne. */
+  const PHASE_WORD = /^[A-Za-z_]{3,24}$/;
+
+  function normPhase(word) {
+    const w = word.toUpperCase();
+    if (w.startsWith('REM')) return 'rem';
+    if (w.startsWith('DEEP')) return 'deep';
+    if (w.startsWith('LIGHT')) return 'light';
+    if (w.startsWith('AWAKE') || w.startsWith('AWAKEN')) return 'awake';
+    if (w.startsWith('BROKEN') || w.startsWith('SNOOZE')) return 'broken';
+    return null;
+  }
+
+  /** Nombre de couples début/fin cohérents — sert à choisir le bon sens de lecture. */
+  function decodeScore(events) {
+    const starts = {}, ends = {};
+    for (const e of events) {
+      const bag = e.edge === 'START' ? starts : ends;
+      (bag[e.phase] = bag[e.phase] || []).push(e.at);
+    }
+    let ok = 0;
+    for (const phase of Object.keys(starts)) {
+      const s = starts[phase].sort((a, b) => a - b);
+      const t = (ends[phase] || []).sort((a, b) => a - b);
+      for (let i = 0; i < Math.min(s.length, t.length); i += 1) if (t[i] > s[i]) ok += 1;
+    }
+    return ok;
+  }
+
+  function fromTokens(raw) {
+    const a = scanLabelFirst(raw);
+    const b = scanTimestampFirst(raw);
+    // Les deux sens sont tentés : celui qui produit le plus de couples début/fin
+    // cohérents gagne. Une simple préférence pour le premier casse les encodages
+    // où l'horodatage précède l'étiquette.
+    return decodeScore(b) > decodeScore(a) ? b : a;
+  }
+
+  function scanLabelFirst(raw) {
+    const out = [];
+    // Le jeton doit accepter l'underscore : sans lui, « DEEP_START » se coupait
+    // en « DEEP » et le nombre n'était jamais atteint.
+    const re = /([A-Za-z_]{3,24})[\s_:;,.|\\-]{0,40}?(\d{10,13})/g;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      const edge = /START|END/i.exec(m[1]);
+      const phase = normPhase(m[1]);
+      if (!phase || !edge) continue;
+      let ts = Number(m[2]);
+      if (ts < 1e11) ts *= 1000;
+      out.push({ phase, edge: edge[0].toUpperCase(), at: ts });
+    }
+    return out;
+  }
+
+  function scanTimestampFirst(raw) {
+    const out = [];
+    const re = /(\d{10,13})[\s_:;,.|\\-]{0,10}?([A-Za-z_]{3,24})/g;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      const edge = /START|END/i.exec(m[2]);
+      const phase = normPhase(m[2]);
+      if (!phase || !edge) continue;
+      let ts = Number(m[1]);
+      if (ts < 1e11) ts *= 1000;
+      out.push({ phase, edge: edge[0].toUpperCase(), at: ts });
+    }
+    return out;
+  }
+
+  function fromJson(raw) {
+    let data;
+    try { data = JSON.parse(raw); } catch (e) { return []; }
+    const out = [];
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) { node.forEach(walk); return; }
+      const label = node.label || node.name || node.event || node.type;
+      const at = node.timestamp || node.time || node.ts || node.at;
+      if (typeof label === 'string' && at != null) {
+        const phase = normPhase(label);
+        const edge = /START|END/i.exec(label);
+        if (phase && edge) {
+          let ts = Number(at);
+          if (ts < 1e11) ts *= 1000;
+          out.push({ phase, edge: edge[0].toUpperCase(), at: ts });
+        }
+      }
+      Object.values(node).forEach(walk);
+    };
+    walk(data);
+    return out;
+  }
 
   function decodePhaseEvents(raw) {
     if (!raw || typeof raw !== 'string') return [];
-    const out = [];
-    let m;
-    PHASE_EVENT_RE.lastIndex = 0;
-    while ((m = PHASE_EVENT_RE.exec(raw)) !== null) {
-      let ts = Number(m[3]);
-      if (ts < 1e11) ts *= 1000;          // secondes → millisecondes
-      out.push({ phase: m[1].toLowerCase(), edge: m[2].toUpperCase(), at: ts });
-    }
+    let out = [];
+    if (raw.trim().startsWith('{') || raw.trim().startsWith('[')) out = fromJson(raw);
+    if (!out.length) out = fromTokens(raw);
     out.sort((a, b) => a.at - b.at);
-    return out;
+    // Dédoublonne les doubles détections des deux passes.
+    const seen = new Set();
+    return out.filter((e) => {
+      const k = `${e.phase}|${e.edge}|${e.at}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
   }
 
   /** Transforme les transitions en segments continus. */
@@ -637,7 +742,7 @@
   }
 
   async function sleepDiagnostics() {
-    const out = { permission: null, columns: [], rows: 0, phasesDecoded: 0, sample: '' };
+    const out = { permission: null, columns: [], rows: 0, phasesDecoded: 0, samples: {} };
     if (window.VitalSaa && window.VitalSaa.status) {
       try {
         const st = JSON.parse(window.VitalSaa.status());
@@ -648,11 +753,23 @@
     const rows = await all('sleep_nights');
     out.rows = rows.length;
     out.phasesDecoded = rows.reduce((a, r) => a + (r.stages_found || 0), 0);
+
     if (window.VitalSaa && window.VitalSaa.list) {
       try {
-        const raw = window.VitalSaa.list(String(Date.now() - 30 * 864e5));
-        out.sample = String(raw).slice(0, 400);
-      } catch (e) { out.sample = 'lecture impossible'; }
+        const arr = JSON.parse(window.VitalSaa.list(String(Date.now() - 60 * 864e5)) || '[]');
+        const rec = Array.isArray(arr) && arr.length ? arr[arr.length - 1] : null;
+        if (rec) {
+          for (const key of ['events', 'eventLabels', 'recordData', 'recordFullData', 'comment']) {
+            const v = rec[key];
+            if (v == null) continue;
+            out.samples[key] = {
+              len: String(v).length,
+              head: String(v).slice(0, 240),
+              decoded: decodePhaseEvents(String(v)).length,
+            };
+          }
+        }
+      } catch (e) { out.samples.error = String(e); }
     }
     return out;
   }

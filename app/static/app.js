@@ -1295,8 +1295,15 @@ async function renderSettings() {
         const d = await window.LocalAPI.sleepDiagnostics();
         const out = $('#settingsSleep');
         out.hidden = false;
-        out.textContent = `phases décodées : ${d.phasesDecoded} · nuits : ${d.rows} · `
-          + `colonnes : ${(d.columns || []).join(', ') || '—'} · extrait : ${String(d.sample).slice(0, 180)}`;
+        const parts = Object.entries(d.samples || {})
+          .filter(([, v]) => v && typeof v === 'object')
+          .map(([k, v]) => `${k}: ${v.len} car., ${v.decoded} phase(s)`);
+        out.textContent = `nuits ${d.rows} · phases ${d.phasesDecoded} · `
+          + `${parts.join(' · ') || 'aucune colonne texte'} · colonnes ${(d.columns || []).join(',')}`;
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(JSON.stringify(d)).catch(() => {});
+        }
+        toast('Diagnostic copié');
       }
     } catch (e) { toast(e.message); }
   });
