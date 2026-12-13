@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.service.notification.StatusBarNotification;
 
 import java.util.Calendar;
 
@@ -27,6 +28,14 @@ public final class FastNotifier {
     static final String CHANNEL = "fast_live";
     static final String P_START = "fast_notif_start";
     static final String P_TARGET = "fast_notif_target";
+
+    /* Android 16 « infos en direct » : le système épingle la notification en haut
+       du volet et sur l'écran de verrouillage. Clé de l'extra
+       `NotificationCompat.EXTRA_REQUEST_PROMOTED_ONGOING` — recopiée en clair car
+       la version d'androidx.core du projet (1.13) est antérieure à l'API. */
+    static final String EXTRA_PROMOTED = "android.requestPromotedOngoing";
+    /** FLAG_PROMOTED_ONGOING : positionné par le système, jamais par l'app. */
+    static final int FLAG_PROMOTED = 0x00040000;
 
     private FastNotifier() { }
 
@@ -82,7 +91,12 @@ public final class FastNotifier {
         ensureChannel(ctx);
 
         Intent open = new Intent(ctx, MainActivity.class);
-        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        // L'appui ouvre directement l'onglet Jeûne : l'activité lit l'extra et
+        // appelle showView('fast') dès que la page est prête.
+        open.setAction(MainActivity.ACTION_OPEN_FAST);
+        open.putExtra(MainActivity.EXTRA_VIEW, "fast");
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pi = PendingIntent.getActivity(ctx, 3, open, flags);
@@ -110,8 +124,18 @@ public final class FastNotifier {
             b.setPriority(Notification.PRIORITY_MAX);
         }
 
+        Notification built = b.build();
+        /* Demande de promotion : le système décide. Critères de la doc Android 16
+           (tous respectés ici) — style standard, ongoing, titre présent, pas de
+           RemoteViews, pas de group summary, pas de setColorized, canal non MIN.
+           L'utilisateur garde la main : il peut rétrograder la notification en
+           notification normale depuis les réglages système. */
+        if (Build.VERSION.SDK_INT >= 36) {
+            built.extras.putBoolean(EXTRA_PROMOTED, true);
+        }
+
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) nm.notify(ID, b.build());
+        if (nm != null) nm.notify(ID, built);
 
         scheduleNextBoundary(ctx, hours);
         scheduleMaintenance(ctx);
@@ -183,6 +207,34 @@ public final class FastNotifier {
             if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
             am.cancel(PendingIntent.getBroadcast(ctx, 4, i, flags));
             am.cancel(PendingIntent.getBroadcast(ctx, 5, i, flags));
+        }
+    }
+
+    /** Vrai si le système a effectivement promu la notification du jeûne. */
+    static boolean isPromoted(Context ctx) {
+        if (Build.VERSION.SDK_INT < 23) return false;
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+            for (StatusBarNotification s : nm.getActiveNotifications()) {
+                if (s.getId() == ID) return (s.getNotification().flags & FLAG_PROMOTED) != 0;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    /** Android 16 : l'app a-t-elle le droit de publier des « infos en direct » ?
+        Méthode publique mais absente des stubs du SDK utilisé à la compilation :
+        on l'appelle par réflexion, et « n/a » signifie simplement « système plus
+        ancien ». */
+    static String canPostPromoted(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return "n/a";
+            Object r = NotificationManager.class.getMethod("canPostPromotedNotifications").invoke(nm);
+            return String.valueOf(r);
+        } catch (Throwable t) {
+            return "n/a";
         }
     }
 }

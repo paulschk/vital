@@ -36,7 +36,14 @@ public class MainActivity extends Activity {
     public static final String KEY_TITLE = "fast_title";
     public static final String KEY_BODY = "fast_body";
 
+    /** Action de l'appui sur la notification de jeûne, et onglet à ouvrir. */
+    public static final String ACTION_OPEN_FAST = "fr.poshaa.vital.OPEN_FAST";
+    public static final String EXTRA_VIEW = "vital_view";
+
     private WebView web;
+    /** Onglet demandé avant que la page ne soit chargée (démarrage à froid). */
+    private String pendingView;
+    private boolean pageReady;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -101,6 +108,18 @@ public class MainActivity extends Activity {
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return loader.shouldInterceptRequest(request.getUrl());
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                // Un onglet a pu être demandé avant que la page n'existe : on
+                // l'applique maintenant, sinon l'appui resterait sans effet.
+                if (pendingView != null) {
+                    String v = pendingView;
+                    pendingView = null;
+                    openView(v);
+                }
+            }
         });
         web.setBackgroundColor(0xFF0B0C10);
 
@@ -126,6 +145,31 @@ public class MainActivity extends Activity {
         ViewCompat.requestApplyInsets(root);
 
         web.loadUrl("https://appassets.androidplatform.net/assets/index.html?local=1");
+
+        openRequestedView(getIntent());
+    }
+
+    /** Lit l'onglet demandé par l'intent, s'il y en a un. */
+    private void openRequestedView(Intent intent) {
+        if (intent == null) return;
+        String v = intent.getStringExtra(EXTRA_VIEW);
+        if (v == null || v.isEmpty()) return;
+        if (pageReady && web != null) openView(v);
+        else pendingView = v;
+    }
+
+    /** Bascule la page sur un onglet (`fast`, `sleep`, `food`, `home`…). */
+    private void openView(String view) {
+        if (web == null) return;
+        String safe = view.replaceAll("[^a-z]", "");
+        web.evaluateJavascript("window.showView && showView('" + safe + "')", null);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        openRequestedView(intent);
     }
 
     static void createChannel(Context ctx) {
@@ -232,9 +276,16 @@ public class MainActivity extends Activity {
                 }
                 NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
                 boolean enabled = nm != null && nm.areNotificationsEnabled();
+                NotificationChannel ch = nm != null ? nm.getNotificationChannel(FastNotifier.CHANNEL) : null;
                 o.put("permission", granted);
                 o.put("enabled", enabled);
-                o.put("channel", nm != null && nm.getNotificationChannel(FastNotifier.CHANNEL) != null);
+                o.put("channel", ch != null);
+                o.put("sdk", Build.VERSION.SDK_INT);
+                o.put("channelImportance", ch != null ? ch.getImportance() : -1);
+                /* Infos en direct (Android 16) : droit de publier, et promotion
+                   réellement accordée par le système. */
+                o.put("canPostLiveUpdate", FastNotifier.canPostPromoted(ctx));
+                o.put("promoted", FastNotifier.isPromoted(ctx));
             } catch (Exception ignored) { }
             return o.toString();
         }
