@@ -132,9 +132,10 @@ public final class FastNotifier {
         if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pi = PendingIntent.getActivity(ctx, 3, open, flags);
 
-        /* Première ligne : la phase, un tiret, le temps écoulé. Seconde ligne
-           inchangée. Le chronomètre système reste dans l'en-tête pour les
-           secondes exactes et parce qu'il avance en veille profonde. */
+        /* Première ligne : la phase, un tiret, puis le minuteur vivant — rendu par
+           la vue personnalisée ci-dessous, à la taille du titre. Le titre et le
+           texte standards restent renseignés pour l'accessibilité, la montre et
+           les affichages embarqués, qui ne savent pas lire une vue personnalisée. */
         String title = phase + " — " + elapsedLabel(System.currentTimeMillis() - startMs);
         String text = String.format("Objectif %s h · fin %s", trim(targetHours), endLabel);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
@@ -146,8 +147,7 @@ public final class FastNotifier {
                 .setContentText(text)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
-                .setShowWhen(true)
-                .setUsesChronometer(true)
+                .setShowWhen(false)
                 .setWhen(startMs)
                 .setContentIntent(pi)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -158,6 +158,16 @@ public final class FastNotifier {
                    rôle de FastService. Couleur sombre, cohérente avec l'app. */
                 .setColor(NOTIF_COLOR)
                 .setColorized(true);
+
+        /* Minuteur vivant à la taille du titre. Le chronomètre du système, lui,
+           reste petit dans l'en-tête et n'est pas redimensionnable. */
+        android.widget.RemoteViews views =
+                new android.widget.RemoteViews(ctx.getPackageName(), R.layout.notif_fast);
+        views.setTextViewText(R.id.notif_phase, phase + " —");
+        views.setChronometer(R.id.notif_timer, startMs, "%s", true);
+        views.setTextViewText(R.id.notif_line2, text);
+        views.setOnClickPendingIntent(R.id.notif_root, pi);
+        b.setCustomContentView(views);
 
         /* Si l'utilisateur retire la notification, elle doit revenir d'elle-même :
            le retrait est souvent un geste de nettoyage, pas une décision. */

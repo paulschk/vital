@@ -462,3 +462,7 @@ html,body{overscroll-behavior:none}
 .stage-bar{display:flex;height:5px;border-radius:4px;overflow:hidden;
   background:rgba(255,255,255,.07);margin-top:3px}
 .stage-bar i{display:block;height:100%;min-width:2px}
+
+/* ── nuit ouverte : la carte de détail d'origine, repliée dans le volet ── */
+.night-card{margin-bottom:0;padding:14px 16px}
+.night-close{padding:0 9px;line-height:1.7;font-size:.92rem;color:var(--muted)}

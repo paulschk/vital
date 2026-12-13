@@ -217,11 +217,7 @@ async function toggleNight(li) {
   if (!li) return;
   const wasOpen = li.classList.contains('open');
 
-  $$('#sleepList .night.open').forEach((other) => {
-    other.classList.remove('open');
-    const h = other.querySelector('.night-head');
-    if (h) h.setAttribute('aria-expanded', 'false');
-  });
+  $$('#sleepList .night.open').forEach((other) => collapseNight(other));
   if (wasOpen) return;
 
   li.classList.add('open');
@@ -237,9 +233,17 @@ async function toggleNight(li) {
     NIGHT_CACHE.set(date, d);
     inner.innerHTML = nightDetailHTML(date, d);
     inner.dataset.loaded = '1';
+    const close = inner.querySelector('.night-close');
+    if (close) close.addEventListener('click', (ev) => { ev.stopPropagation(); collapseNight(li); });
   } catch (e) {
     inner.innerHTML = `<p class="hint">Échec : ${esc(e.message)}</p>`;
   }
+}
+
+function collapseNight(li) {
+  li.classList.remove('open');
+  const h = li.querySelector('.night-head');
+  if (h) h.setAttribute('aria-expanded', 'false');
 }
 
 /** Contenu déplié d'une nuit : hypnogramme, répartition, mesures. */
@@ -247,7 +251,12 @@ function nightDetailHTML(date, d) {
   const n = d.night || {}, sm = d.stage_minutes || {}, s = d.sensors || {}, x = d.extra || {};
   const stat = (v, l) => `<div class="stat"><span class="stat-v">${v}</span><span class="stat-l">${l}</span></div>`;
   return `
-    <div class="hypno-wrap">${hypnogram(d)}</div>
+    <div class="card night-card">
+      <div class="card-head">
+        <h2>${esc(frDate(date))}</h2>
+        <button class="btn ghost nav night-close" type="button" aria-label="Refermer">✕</button>
+      </div>
+      <div class="hypno-wrap">${hypnogram(d)}</div>
     <div class="legend">
       ${Object.keys(STAGE_LABEL).map((k) => `<span><i style="background:${STAGE_COLOR[k]}"></i>${STAGE_LABEL[k]}</span>`).join('')}
     </div>
@@ -267,7 +276,8 @@ function nightDetailHTML(date, d) {
     </div>
     ${x.tags && x.tags.length ? `<p class="hint">${x.tags.map((t) => '#' + esc(t)).join(' ')}</p>` : ''}
     ${n.comment && !String(n.comment).startsWith('#') ? `<p class="hint">« ${esc(n.comment)} »</p>` : ''}
-    <p class="hint">${hm(n.started_at)} → ${hm(n.ended_at)}${(d.events || []).length ? ` · ${d.events.length} événement(s)` : ''}</p>`;
+    <p class="hint">${hm(n.started_at)} → ${hm(n.ended_at)}${(d.events || []).length ? ` · ${d.events.length} événement(s)` : ''}</p>
+    </div>`;
 }
 
 /** Heure locale « 23:21 » à partir d'un horodatage ISO. */
