@@ -99,8 +99,27 @@
         <div class="stat"><span class="stat-v" id="fastTarget">16 h</span><span class="stat-l">objectif</span></div>
         <div class="stat"><span class="stat-v" id="fastRemain">—</span><span class="stat-l">restant</span></div>
         <button class="btn" id="fastToggle">Démarrer</button>
-        <button class="btn ghost" id="startTimeBtn">Heure de départ</button>
       </div>
+    </div>
+
+    <div class="card" id="hoursCard">
+      <div class="card-head">
+        <h2>Horaires</h2>
+        <span class="badge" id="hoursBadge">—</span>
+      </div>
+      <div class="field">
+        <label for="hoursStart">Départ</label>
+        <input class="input" id="hoursStart" type="datetime-local"/>
+      </div>
+      <div class="field">
+        <label for="hoursEnd">Fin</label>
+        <input class="input" id="hoursEnd" type="datetime-local"/>
+      </div>
+      <div class="row">
+        <button class="btn" id="hoursSave">Enregistrer les horaires</button>
+        <button class="btn ghost" id="hoursEndNow">Finir maintenant</button>
+      </div>
+      <p class="hint" id="hoursHint">Laisse la fin vide tant que le jeûne est en cours. Un départ dans le futur programme le jeûne ; un départ passé le rattrape.</p>
     </div>
 
     <div class="card" id="phaseCard">
@@ -161,10 +180,14 @@
       <button class="btn ghost nav" id="dayNext" aria-label="Jour suivant">›</button>
     </div>
 
-    <div class="searchbox">
-      <input class="input" id="foodQuery" placeholder="Rechercher un aliment, une marque…"
-             autocomplete="off" enterkeyhint="search" />
-      <button class="btn ghost" id="scanBtn" title="Scanner un code-barres">Scan</button>
+    <div class="entry-bar">
+      <div class="searchbox">
+        <input class="input" id="foodQuery" placeholder="Rechercher un aliment, une marque…"
+               autocomplete="off" enterkeyhint="search" />
+        <button class="btn ghost" id="scanBtn" title="Scanner un code-barres">Scan</button>
+      </div>
+      <div class="meal-chips" id="mealChips"></div>
+      <p class="hint" id="mealHint">Choisis un repas, puis ajoute en un appui.</p>
     </div>
     <ul class="list results" id="searchResults"></ul>
     <input id="barcodeInput" type="hidden" />

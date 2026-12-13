@@ -293,6 +293,8 @@ async function loadFasting() {
     $('#fastToggle').className = 'btn' + (current ? ' danger' : '');
     $('#fastState').textContent = current ? 'en cours' : 'inactif';
 
+    renderHours(state.fasting);
+
     renderPhases(current, protocol_hours);
     loadFastStats();
     loadWeight();
@@ -392,39 +394,70 @@ function toInputValue(d) {
   return `${isoDay(d)}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-$('#startTimeBtn').addEventListener('click', () => {
-  const current = state.fasting?.current ?? null;
-  const base = current ? new Date(current.started_at) : new Date();
-  $('#sheetTitle').textContent = current ? 'Heure de départ' : 'Démarrer un jeûne';
-  $('#sheetBody').innerHTML = `
-    <label>Date et heure de départ</label>
-    <input class="input" id="startAt" type="datetime-local" value="${toInputValue(base)}"/>
-    <p class="hint">Une heure <b>passée</b> si tu as oublié de lancer le jeûne, une heure <b>future</b> pour le programmer.</p>
-    <div class="links">
-      <button class="btn ghost" id="startNow">Maintenant</button>
-      <button class="btn" id="startConfirm">${current ? 'Enregistrer' : 'Démarrer'}</button>
-    </div>`;
-  sheet.hidden = false; backdrop.hidden = false;
+/* ── carte Horaires : départ et fin, dans les deux sens ── */
+function renderHours(fast) {
+  const cur = fast?.current ?? null;
+  const last = (fast?.history ?? []).find((s) => s.ended_at) ?? null;
+  const ref = cur || last;
+  const badge = $('#hoursBadge');
 
-  $('#startNow').addEventListener('click', () => {
-    $('#startAt').value = toInputValue(new Date());
-  });
+  if (cur) {
+    const end = cur.ended_at ? new Date(cur.ended_at) : null;
+    badge.textContent = end ? 'terminé' : 'en cours';
+    badge.className = 'badge' + (end ? '' : ' live');
+  } else {
+    badge.textContent = ref ? 'dernier jeûne' : 'aucun jeûne';
+    badge.className = 'badge';
+  }
 
-  $('#startConfirm').addEventListener('click', async () => {
-    const value = $('#startAt').value;
-    if (!value) { toast('Choisis une heure'); return; }
-    const iso = new Date(value).toISOString();
-    try {
-      if (current) {
-        await api(`/api/fasting/${current.id}`, { method: 'PATCH', body: { started_at: iso } });
-      } else {
-        await api('/api/fasting/start', { method: 'POST', body: { started_at: iso } });
+  const startInput = $('#hoursStart');
+  if (document.activeElement !== startInput) {
+    startInput.value = ref?.started_at ? toInputValue(new Date(ref.started_at)) : '';
+  }
+  const endInput = $('#hoursEnd');
+  if (document.activeElement !== endInput) {
+    endInput.value = ref?.ended_at ? toInputValue(new Date(ref.ended_at)) : '';
+  }
+  $('#hoursEndNow').disabled = !cur;
+}
+
+$('#hoursSave').addEventListener('click', async () => {
+  const startVal = $('#hoursStart').value;
+  const endVal = $('#hoursEnd').value;
+  if (!startVal && !endVal) { toast('Choisis au moins une heure'); return; }
+  if (startVal && endVal && new Date(endVal) <= new Date(startVal)) {
+    toast('La fin doit suivre le départ'); return;
+  }
+  const cur = state.fasting?.current ?? null;
+  const body = {};
+  if (startVal) body.started_at = new Date(startVal).toISOString();
+  if (endVal) body.ended_at = new Date(endVal).toISOString();
+  try {
+    if (cur) {
+      await api(`/api/fasting/${cur.id}`, { method: 'PATCH', body });
+    } else {
+      await api('/api/fasting/start', { method: 'POST', body: { started_at: body.started_at } });
+      if (body.ended_at) {
+        const fresh = await api('/api/fasting');
+        const id = fresh?.current?.id ?? fresh?.history?.[0]?.id;
+        if (id) await api(`/api/fasting/${id}`, { method: 'PATCH', body: { ended_at: body.ended_at } });
       }
-      closeSheet();
-      await loadFasting();
-      toast(current ? 'Heure mise à jour' : 'Jeûne démarré');
-    } catch (e) { toast(e.message); }
-  });
+    }
+    await loadFasting();
+    toast('Horaires enregistrés');
+  } catch (e) { toast(e.message); }
+});
+
+$('#hoursEndNow').addEventListener('click', async () => {
+  const cur = state.fasting?.current;
+  if (!cur) return;
+  try {
+    await api(`/api/fasting/${cur.id}`, {
+      method: 'PATCH', body: { ended_at: new Date().toISOString() },
+    });
+    await loadFasting();
+    toast('Jeûne terminé');
+  } catch (e) { toast(e.message); }
 });
 
 $('#fastToggle').addEventListener('click', async () => {
@@ -487,6 +520,7 @@ async function loadFood() {
     $('#macroF').textContent = `${Math.round(t.fat)} g`;
 
     renderMeals(day.entries);
+    renderMealChips();
   } catch (e) { toast('Repas indisponible : ' + e.message); }
 }
 
@@ -552,17 +586,55 @@ async function searchFoods(q) {
       return;
     }
     el.innerHTML = rows.map((f, i) => `
-      <li>
-        <div class="li-main">
+      <li class="result-row">
+        <button class="result-main" data-food-i="${i}">
           <span class="li-title">${esc(f.name)}</span>
           <span class="li-sub">${esc(f.brand || '')}${f.kcal != null ? ` · ${Math.round(f.kcal)} kcal/100 g` : ''}${f.qty ? ` · ${esc(f.qty)}` : ''}</span>
+        </button>
+        <div class="portion-row">
+          ${[100, 150, 200].map((g) => `<button class="qbtn" data-q="${i}" data-g="${g}">${g} g</button>`).join('')}
+          <button class="qbtn more" data-custom="${i}" aria-label="Autre quantité">…</button>
         </div>
-        <button class="btn ghost" data-food-i="${i}">Ajouter</button>
       </li>`).join('');
-    $$('#searchResults [data-food-i]').forEach((b) => b.addEventListener('click', () => {
-      openPortionSheet(rows[Number(b.dataset.foodI)]);
-    }));
+    $$('#searchResults [data-q]').forEach((b) => b.addEventListener('click', () =>
+      quickAdd(rows[Number(b.dataset.q)], Number(b.dataset.g))));
+    $$('#searchResults [data-custom]').forEach((b) => b.addEventListener('click', () =>
+      openPortionSheet(rows[Number(b.dataset.custom)])));
+    $$('#searchResults [data-food-i]').forEach((b) => b.addEventListener('click', () =>
+      openPortionSheet(rows[Number(b.dataset.foodI)])));
   } catch (e) { toast(e.message); }
+}
+
+/* ajout en un appui, sans feuille de portion */
+async function quickAdd(food, grams) {
+  try {
+    await api('/api/log', {
+      method: 'POST',
+      body: {
+        day: state.day, label: food.name, grams, meal: state.meal,
+        food_id: food.id ?? null, off_code: food.id ? null : (food.code || null),
+      },
+    });
+    toast(`${food.name} · ${grams} g → ${MEAL_INFO[state.meal].label}`);
+    $('#foodQuery').value = '';
+    $('#searchResults').innerHTML = '';
+    loadFood();
+  } catch (e) { toast(e.message); }
+}
+
+/* sélecteur de repas : dit où l'aliment va atterrir */
+function renderMealChips() {
+  $('#mealChips').innerHTML = MEAL_ORDER.map((m) => `
+    <button class="chip ${state.meal === m ? 'active' : ''}" data-meal-chip="${m}">
+      ${MEAL_INFO[m].icon} ${MEAL_INFO[m].label}
+    </button>`).join('');
+  $$('#mealChips [data-meal-chip]').forEach((c) => c.addEventListener('click', () => {
+    state.meal = c.dataset.mealChip;
+    renderMealChips();
+    renderMeals(state.today?.entries || []);
+    $('#mealHint').textContent = `Les ajouts vont au ${MEAL_INFO[state.meal].label.toLowerCase()}.`;
+  }));
+  $('#mealHint').textContent = `Les ajouts vont au ${MEAL_INFO[state.meal].label.toLowerCase()}.`;
 }
 
 async function lookupBarcode(code) {

@@ -12,6 +12,7 @@ import io
 import json
 import os
 import re
+import threading
 import zipfile
 import sqlite3
 import urllib.parse
@@ -123,6 +124,10 @@ def init_db() -> None:
 @app.on_event("startup")
 def _startup() -> None:
     init_db()
+    try:
+        _seed_common_foods()
+    except Exception:
+        pass
 
 
 def now_iso() -> str:
@@ -985,49 +990,155 @@ def foods_search(q: str = "", limit: int = 30) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+_SEARCH_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_SEARCH_TTL = 3600.0
+_SEARCH_FAIL_TTL = 300.0
+_SEARCH_LOCK = threading.Lock()
+
+# Aliments courants, valeurs de référence pour 100 g (kcal, protéines, glucides,
+# lipides, fibres). Sèment la table locale pour que la recherche soit instantanée
+# et fonctionne hors ligne — OpenFoodFacts reste un complément, pas la base.
+COMMON_FOODS: tuple[tuple[str, float, float, float, float, float], ...] = (
+    ("Courgette", 17, 1.2, 3.1, 0.3, 1.0),
+    ("Concombre", 15, 0.7, 3.6, 0.1, 0.5),
+    ("Tomate", 18, 0.9, 3.9, 0.2, 1.2),
+    ("Salade verte", 15, 1.4, 2.9, 0.2, 1.3),
+    ("Poivron", 26, 1.0, 6.0, 0.3, 2.1),
+    ("Brocoli", 34, 2.8, 6.6, 0.4, 2.6),
+    ("Haricots verts", 31, 1.8, 7.0, 0.1, 3.4),
+    ("Épinards", 23, 2.9, 3.6, 0.4, 2.2),
+    ("Champignons de Paris", 22, 3.1, 3.3, 0.3, 1.0),
+    ("Avocat", 160, 2.0, 8.5, 15.0, 6.7),
+    ("Carotte", 41, 0.9, 9.6, 0.2, 2.8),
+    ("Oignon", 40, 1.1, 9.3, 0.1, 1.7),
+    ("Œuf", 143, 12.6, 0.7, 9.5, 0.0),
+    ("Blanc de poulet", 165, 31.0, 0.0, 3.6, 0.0),
+    ("Côte de porc", 170, 21.0, 0.0, 9.0, 0.0),
+    ("Jambon blanc", 110, 20.0, 1.0, 3.0, 0.0),
+    ("Jambon sec", 250, 30.0, 0.5, 16.0, 0.0),
+    ("Thon au naturel", 116, 26.0, 0.0, 1.0, 0.0),
+    ("Saumon", 208, 20.0, 0.0, 13.0, 0.0),
+    ("Poisson blanc", 105, 23.0, 0.0, 1.0, 0.0),
+    ("Steak haché 5 %", 130, 21.0, 0.0, 5.0, 0.0),
+    ("Skyr nature", 60, 11.0, 4.0, 0.2, 0.0),
+    ("Fromage blanc 0 %", 47, 7.5, 4.0, 0.2, 0.0),
+    ("Mozzarella", 250, 18.0, 3.0, 19.0, 0.0),
+    ("Lentilles cuites", 116, 9.0, 20.0, 0.4, 7.9),
+    ("Pois chiches cuits", 164, 8.9, 27.4, 2.6, 7.6),
+    ("Riz cuit", 130, 2.7, 28.0, 0.3, 0.4),
+    ("Pâtes cuites", 158, 5.8, 31.0, 0.9, 1.8),
+    ("Patate vapeur", 87, 2.0, 20.0, 0.1, 1.8),
+    ("Patate douce", 90, 2.0, 20.7, 0.2, 3.0),
+    ("Quinoa cuit", 120, 4.4, 21.3, 1.9, 2.8),
+    ("Pain complet", 247, 9.7, 41.0, 3.3, 6.8),
+    ("Flocons d'avoine", 372, 13.0, 60.0, 7.0, 10.0),
+    ("Pruneaux", 240, 2.2, 54.0, 0.4, 7.0),
+    ("Amandes", 579, 21.0, 21.6, 49.9, 12.5),
+    ("Noix", 654, 15.2, 13.7, 65.2, 6.7),
+    ("Beurre de cacahuète", 588, 25.0, 20.0, 50.0, 6.0),
+    ("Huile d'olive", 884, 0.0, 0.0, 100.0, 0.0),
+    ("Banane", 89, 1.1, 22.8, 0.3, 2.6),
+    ("Pomme", 52, 0.3, 13.8, 0.2, 2.4),
+    ("Orange", 47, 0.9, 11.8, 0.1, 2.4),
+    ("Chocolat noir 70 %", 598, 7.8, 45.9, 42.6, 10.9),
+)
+
+
+def _seed_common_foods() -> None:
+    """Insère les aliments courants s'ils manquent. Idempotent."""
+    with db() as c:
+        for name, kcal, prot, carbs, fat, fiber in COMMON_FOODS:
+            exists = c.execute("SELECT id FROM foods WHERE lower(name)=?", (name.lower(),)).fetchone()
+            if exists:
+                continue
+            c.execute(
+                """INSERT INTO foods(name,brand,barcode,kcal,protein,carbs,fat,fiber,sugar,salt,source,created_at)
+                   VALUES (?,NULL,NULL,?,?,?,?,?,NULL,NULL,'local',?)""",
+                (name, kcal, prot, carbs, fat, fiber, now_iso()),
+            )
+
+
+def _local_food_search(q: str, limit: int) -> list[dict]:
+    """Cherche d'abord dans la table locale : instantané, et hors ligne."""
+    like = f"%{q.lower()}%"
+    with db() as c:
+        rows = c.execute(
+            """SELECT id, name, brand, barcode AS code, kcal, protein, carbs, fat, fiber
+               FROM foods
+               WHERE lower(name) LIKE ? OR lower(coalesce(brand,'')) LIKE ?
+               ORDER BY length(name) LIMIT ?""",
+            (like, like, limit),
+        ).fetchall()
+    return [{**dict(r), "source": "local"} for r in rows]
+
+
 @app.get("/api/foods/search")
 def foods_search_off(q: str = "", limit: int = 20) -> list[dict]:
-    """Recherche par nom dans OpenFoodFacts. Rien n'est écrit en base ici."""
+    """Recherche locale d'abord, puis OpenFoodFacts (mise en cache une heure).
+
+    OpenFoodFacts limite son API de recherche à ~10 requêtes/minute : sans cache,
+    une recherche un peu répétée renvoie une liste vide sans le dire.
+    """
     q = q.strip()
     if len(q) < 2:
         return []
-    params = urllib.parse.urlencode({
-        "search_terms": q,
-        "search_simple": 1,
-        "action": "process",
-        "json": 1,
-        "page_size": max(1, min(limit, 40)),
-        "fields": "code,product_name,brands,nutriments,quantity",
-    })
-    url = f"https://world.openfoodfacts.org/cgi/search.pl?{params}"
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Vital/1.0 (homelab perso)"})
-        with urllib.request.urlopen(req, timeout=18) as r:
-            data = json.load(r)
-    except Exception:
-        return []
-    out: list[dict] = []
-    for p in data.get("products", []):
-        name = (p.get("product_name") or "").strip()
-        n = p.get("nutriments") or {}
-        kcal = _num(n.get("energy-kcal_100g"))
-        if kcal is None:
-            kj = _num(n.get("energy_100g"))
-            kcal = round(kj / 4.184, 1) if kj else None
-        if not name or kcal is None:
-            continue
-        out.append({
-            "code": (p.get("code") or "").strip(),
-            "name": name[:120],
-            "brand": (p.get("brands") or "").split(",")[0].strip()[:60],
-            "kcal": kcal,
-            "protein": _num(n.get("proteins_100g")),
-            "carbs": _num(n.get("carbohydrates_100g")),
-            "fat": _num(n.get("fat_100g")),
-            "fiber": _num(n.get("fiber_100g")),
-            "qty": (p.get("quantity") or "")[:30],
+    limit = max(1, min(limit, 40))
+
+    local = _local_food_search(q, limit)
+
+    key = q.lower()
+    now = datetime.now().timestamp()
+    with _SEARCH_LOCK:
+        hit = _SEARCH_CACHE.get(key)
+        if hit and now - hit[0] < (_SEARCH_TTL if hit[1] else _SEARCH_FAIL_TTL):
+            remote = hit[1]
+        else:
+            remote = None
+
+    if remote is None:
+        params = urllib.parse.urlencode({
+            "search_terms": q,
+            "search_simple": 1,
+            "action": "process",
+            "json": 1,
+            "page_size": limit,
+            "fields": "code,product_name,brands,nutriments,quantity",
         })
-    return out[:limit]
+        url = f"https://world.openfoodfacts.org/cgi/search.pl?{params}"
+        remote = []
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Vital/1.0 (homelab perso)"})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                data = json.load(r)
+            for p in data.get("products", []):
+                name = (p.get("product_name") or "").strip()
+                n = p.get("nutriments") or {}
+                kcal = _num(n.get("energy-kcal_100g"))
+                if kcal is None:
+                    kj = _num(n.get("energy_100g"))
+                    kcal = round(kj / 4.184, 1) if kj else None
+                if not name or kcal is None:
+                    continue
+                remote.append({
+                    "code": (p.get("code") or "").strip(),
+                    "name": name[:120],
+                    "brand": (p.get("brands") or "").split(",")[0].strip()[:60],
+                    "kcal": kcal,
+                    "protein": _num(n.get("proteins_100g")),
+                    "carbs": _num(n.get("carbohydrates_100g")),
+                    "fat": _num(n.get("fat_100g")),
+                    "fiber": _num(n.get("fiber_100g")),
+                    "qty": (p.get("quantity") or "")[:30],
+                    "source": "off",
+                })
+            with _SEARCH_LOCK:
+                _SEARCH_CACHE[key] = (now, remote)
+        except Exception:
+            remote = []
+
+    seen = {(m.get("name") or "").lower() for m in local}
+    merged = local + [m for m in remote if (m.get("name") or "").lower() not in seen]
+    return merged[:limit]
 
 
 @app.get("/api/foods/barcode/{code}")

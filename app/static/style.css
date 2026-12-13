@@ -158,6 +158,41 @@ main{max-width:720px;margin:0 auto;padding:18px var(--pad) 8px}
 .update-card .btn{padding:8px 14px;font-size:.8rem}
 .update-card .btn, .update-card a{text-decoration:none}
 
+/* ── carte Horaires (jeûne) ── */
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.field label{font-size:.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+.field .input{width:100%}
+.badge.live{border-color:var(--accent-a24);color:var(--accent-soft)}
+#hoursEndNow[disabled]{opacity:.4}
+
+/* ── barre de saisie alimentaire ── */
+.entry-bar{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.entry-bar .hint{margin:0}
+.meal-chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.meal-chips::-webkit-scrollbar{display:none}
+.meal-chips .chip{white-space:nowrap;flex:0 0 auto}
+
+/* résultats de recherche : ajout en un appui */
+.results .result-row{
+  display:flex;flex-direction:column;gap:8px;align-items:stretch;
+  padding:12px 14px;
+}
+.result-main{
+  display:flex;flex-direction:column;gap:2px;align-items:flex-start;
+  background:none;border:0;padding:0;text-align:left;color:inherit;cursor:pointer;width:100%;
+}
+.result-main .li-title{font-size:.95rem;font-weight:600}
+.result-main .li-sub{font-size:.76rem;color:var(--muted)}
+.portion-row{display:flex;gap:6px;flex-wrap:wrap}
+.qbtn{
+  padding:6px 12px;border-radius:999px;font-size:.78rem;font-weight:600;
+  border:1px solid var(--accent-a24);background:var(--accent-a08);
+  color:var(--accent-soft);cursor:pointer;font-variant-numeric:tabular-nums;
+}
+.qbtn:active{transform:scale(.96)}
+.qbtn.more{border-style:dashed;color:var(--muted);min-width:38px}
+.meal.active{border-color:var(--accent-a24)}
+
 /* ── courbe de poids ── */
 .spark-wrap{height:64px;margin:10px 0 6px;border-radius:var(--r-sm);background:rgba(255,255,255,.025)}
 .spark{width:100%;height:64px;display:block}
