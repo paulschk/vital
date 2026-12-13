@@ -114,6 +114,23 @@ public final class FastNotifier {
         if (nm != null) nm.notify(ID, b.build());
 
         scheduleNextBoundary(ctx, hours);
+        scheduleMaintenance(ctx);
+    }
+
+    /**
+     * Android 14 permet de balayer une notification « ongoing ». On reposte donc
+     * périodiquement : si elle a été retirée par erreur, elle réapparaît seule en
+     * moins de dix minutes ; sinon la mise à jour est silencieuse et invisible.
+     */
+    static void scheduleMaintenance(Context ctx) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        Intent i = new Intent(ctx, PhaseReceiver.class);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, 5, i, flags);
+        long interval = 10 * 60 * 1000L;
+        am.setInexactRepeating(AlarmManager.RTC, System.currentTimeMillis() + interval, interval, pi);
     }
 
     static String trim(double v) {
@@ -165,6 +182,7 @@ public final class FastNotifier {
             int flags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
             am.cancel(PendingIntent.getBroadcast(ctx, 4, i, flags));
+            am.cancel(PendingIntent.getBroadcast(ctx, 5, i, flags));
         }
     }
 }

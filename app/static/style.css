@@ -396,3 +396,13 @@ code.url{
   .btn:active,.chip:active,.tab:active{transform:none}
   .phase-fill{transition:none}
 }
+
+/* ── sommeil sur 7 jours (accueil) ── */
+.week-chart{display:flex;align-items:flex-end;gap:8px;height:86px;margin:6px 0 10px}
+.week-bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;min-width:0}
+.week-stack{width:100%;max-width:26px;display:flex;flex-direction:column;border-radius:6px;overflow:hidden;
+  animation:barGrow .45s cubic-bezier(.22,1,.36,1) both;transform-origin:bottom}
+.ws-seg{display:block;width:100%}
+.week-day{font-size:.62rem;color:var(--muted);text-transform:capitalize}
+@keyframes barGrow{from{transform:scaleY(.1);opacity:.4}to{transform:scaleY(1);opacity:1}}
+@media (prefers-reduced-motion: reduce){.week-stack{animation:none}}

@@ -829,6 +829,53 @@ function openPortionSheet(food) {
 
 /* ─────────────── service worker ─────────────── */
 /* ─────────────── ACCUEIL ─────────────── */
+/* ─────────────── SOMMAIRE SOMMEIL (7 jours) ─────────────── */
+const WEEK_COLORS = { deep: '#1d4ed8', rem: '#a78bfa', light: '#60a5fa', awake: '#f59e0b' };
+
+function renderSleepWeek(stats) {
+  const box = $('#homeSleepWeek');
+  if (!box) return;
+  const badge = $('#sleepWeekBadge');
+  const hint = $('#homeSleepWeekHint');
+  const series = (stats && stats.series) || [];
+
+  if (!series.length) {
+    box.innerHTML = '';
+    if (badge) badge.textContent = '—';
+    if (hint) hint.textContent = 'Aucune nuit sur les 7 derniers jours.';
+    return;
+  }
+
+  if (badge) badge.textContent = fmtMin(stats.avg_duration);
+  const max = Math.max(...series.map((n) => n.duration_min || 0), 60);
+
+  box.innerHTML = series.map((n) => {
+    const total = n.duration_min || 0;
+    const height = Math.max(6, Math.round((total / max) * 66));
+    const deep = n.deep_min || 0;
+    const rem = n.rem_min || 0;
+    const awake = n.awake_min || 0;
+    const light = Math.max(0, total - deep - rem - awake);
+    const seg = (v, key) => (total > 0 && v > 0
+      ? `<span class="ws-seg" style="flex:${(v / total).toFixed(3)};background:${WEEK_COLORS[key]}"></span>`
+      : '');
+    const day = new Date(`${n.night_date}T12:00:00`)
+      .toLocaleDateString('fr-FR', { weekday: 'narrow' });
+    return `<div class="week-bar" title="${esc(n.night_date)} · ${fmtMin(total)}">
+      <div class="week-stack" style="height:${height}px">
+        ${seg(awake, 'awake')}${seg(rem, 'rem')}${seg(light, 'light')}${seg(deep, 'deep')}
+      </div>
+      <span class="week-day">${esc(day)}</span>
+    </div>`;
+  }).join('');
+
+  const pct = (v) => (stats.avg_duration ? Math.round((v / stats.avg_duration) * 100) : null);
+  const bits = [stats.avg_efficiency != null ? `efficacité ${stats.avg_efficiency} %` : 'efficacité —'];
+  if (stats.avg_deep != null) bits.push(`profond ${pct(stats.avg_deep)} %`);
+  if (stats.avg_rem != null) bits.push(`REM ${pct(stats.avg_rem)} %`);
+  if (hint) hint.textContent = `${series.length} nuit(s) · ${bits.join(' · ')}`;
+}
+
 async function loadHome() {
   checkUpdate();
   const hour = new Date().getHours();
@@ -839,10 +886,12 @@ async function loadHome() {
   });
 
   try {
-    const [fast, day, nights, weight] = await Promise.all([
-      api('/api/fasting'), api('/api/log'), api('/api/sleep?limit=1'), api('/api/weight?days=90'),
+    const [fast, day, nights, weight, week] = await Promise.all([
+      api('/api/fasting'), api('/api/log'), api('/api/sleep?limit=1'),
+      api('/api/weight?days=90'), api('/api/sleep/stats?days=7'),
     ]);
     $('#statusDot').classList.remove('off');
+    renderSleepWeek(week);
 
     // jeûne
     const cur = fast.current;
