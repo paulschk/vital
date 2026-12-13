@@ -37,6 +37,9 @@ public final class FastNotifier {
     /** FLAG_PROMOTED_ONGOING : positionné par le système, jamais par l'app. */
     static final int FLAG_PROMOTED = 0x00040000;
 
+    /** Fond de la carte colorisée — le bleu nuit de l'interface. */
+    static final int NOTIF_COLOR = 0xFF111827;
+
     private FastNotifier() { }
 
     static void ensureChannel(Context ctx) {
@@ -76,10 +79,35 @@ public final class FastNotifier {
         return hours + 4;
     }
 
+    /** Écrit l'état du jeûne, publie la notification, (re)lance le service. */
     static void show(Context ctx, long startMs, double targetHours) {
-        SharedPreferences p = ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE);
-        p.edit().putLong(P_START, startMs).putFloat(P_TARGET, (float) targetHours).apply();
+        ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
+                .edit().putLong(P_START, startMs).putFloat(P_TARGET, (float) targetHours).apply();
 
+        ensureChannel(ctx);
+        Notification n = build(ctx, startMs, targetHours);
+        if (n == null) return;
+
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(ID, n);
+
+        // Au mieux : le service ouvre le palier « carte colorisée » du classement.
+        FastService.start(ctx);
+
+        double hours = Math.max(0, (System.currentTimeMillis() - startMs) / 3600000.0);
+        scheduleNextBoundary(ctx, hours);
+        scheduleMaintenance(ctx);
+    }
+
+    /** Construit la notification depuis l'état enregistré, ou null sans jeûne. */
+    static Notification build(Context ctx) {
+        SharedPreferences p = ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE);
+        long start = p.getLong(P_START, 0L);
+        if (start <= 0L) return null;
+        return build(ctx, start, p.getFloat(P_TARGET, 16f));
+    }
+
+    static Notification build(Context ctx, long startMs, double targetHours) {
         double hours = Math.max(0, (System.currentTimeMillis() - startMs) / 3600000.0);
         String phase = phaseFor(hours);
         long endAt = startMs + (long) (targetHours * 3600000L);
@@ -121,11 +149,18 @@ public final class FastNotifier {
                 .setWhen(startMs)
                 .setContentIntent(pi)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setCategory(Notification.CATEGORY_STOPWATCH);
+                .setCategory(Notification.CATEGORY_STOPWATCH)
+                /* Carte colorisée : le comparateur d'Android place cet étage avant
+                   la messagerie, les contacts et l'égalité d'importance. Encore
+                   faut-il un service au premier plan pour qu'il compte — c'est le
+                   rôle de FastService. Couleur sombre, cohérente avec l'app. */
+                .setColor(NOTIF_COLOR)
+                .setColorized(true);
 
-        if (Build.VERSION.SDK_INT < 26) {
-            b.setPriority(Notification.PRIORITY_MAX);
-        }
+        /* Priorité héritée (API 26 et antérieures) : le comparateur la lit
+           toujours, avant la date. Sans elle, une app qui la renseigne nous
+           devance à égalité d'importance. */
+        b.setPriority(Notification.PRIORITY_MAX);
 
         Notification built = b.build();
         /* Demande de promotion : le système décide. Critères de la doc Android 16
@@ -136,12 +171,7 @@ public final class FastNotifier {
         if (Build.VERSION.SDK_INT >= 36) {
             built.extras.putBoolean(EXTRA_PROMOTED, true);
         }
-
-        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) nm.notify(ID, built);
-
-        scheduleNextBoundary(ctx, hours);
-        scheduleMaintenance(ctx);
+        return built;
     }
 
     /**
@@ -212,6 +242,7 @@ public final class FastNotifier {
     static void cancel(Context ctx) {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.cancel(ID);
+        FastService.stop(ctx);
         ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
                 .edit().remove(P_START).remove(P_TARGET).apply();
 

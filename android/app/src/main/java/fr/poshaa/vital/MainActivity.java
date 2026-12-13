@@ -286,6 +286,9 @@ public class MainActivity extends Activity {
                    réellement accordée par le système. */
                 o.put("canPostLiveUpdate", FastNotifier.canPostPromoted(ctx));
                 o.put("promoted", FastNotifier.isPromoted(ctx));
+                /* Le service tourne-t-il ? Sans lui, la carte colorisée ne pèse
+                   rien dans le classement. */
+                o.put("service", FastService.isRunning());
             } catch (Exception ignored) { }
             return o.toString();
         }

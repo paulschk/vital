@@ -7,6 +7,10 @@
     <!-- Android 16 « infos en direct » : autorise le système à épingler la
          notification du jeûne en haut du volet et sur l'écran de verrouillage. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- Service au premier plan : sans lui, une carte colorisée ne compte pas dans
+         le classement, et la notification ne peut pas passer devant les autres. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -39,6 +43,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".FastService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Minuteur de jeûne, affiché tant que le jeûne dure" />
+        </service>
 
         <receiver
             android:name=".FastAlarmReceiver"
