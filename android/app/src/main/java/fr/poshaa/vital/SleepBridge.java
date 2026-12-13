@@ -110,6 +110,21 @@ public class SleepBridge {
                 putColumn(cursor, row, "recordFullData", "recordFullData", types);
 
                 row.put("types", types);
+
+                // Les phases sont un blob binaire : on le décode ici, où l'on a
+                // les octets, plutôt que de faire deviner le format à JavaScript.
+                int evIdx = cursor.getColumnIndex("events");
+                if (evIdx >= 0 && !cursor.isNull(evIdx)) {
+                    try {
+                        byte[] raw = cursor.getType(evIdx) == Cursor.FIELD_TYPE_BLOB
+                                ? cursor.getBlob(evIdx) : null;
+                        if (raw != null) {
+                            JSONArray parsed = parseEventsBlob(inflate(raw));
+                            if (parsed.length() > 0) row.put("phaseEvents", parsed);
+                        }
+                    } catch (Exception ignored) { }
+                }
+
                 out.put(row);
             }
             return out.toString();
@@ -199,6 +214,69 @@ public class SleepBridge {
             sb.append(String.format("%02x", bytes[i]));
         }
         return sb + " (" + bytes.length + "o)";
+    }
+
+    /**
+     * Décode la colonne `events`, un format binaire propre à Sleep as Android.
+     *
+     * Chaque événement est encodé :
+     *   [horodatage 6 octets big-endian][3 octets indéterminés][longueur 1 o.]
+     *   [étiquette ASCII][octet nul]
+     *
+     * Vérifié sur un blob réel : l'étiquette « LIGHT_START » est précédée de 0x0b
+     * (sa longueur) et l'horodatage 01a26cf31c59 vaut 1 796 924 000 000 ms.
+     */
+    private static final String[] PHASE_LABELS = {
+            "DEEP_START", "DEEP_END", "LIGHT_START", "LIGHT_END",
+            "REM_START", "REM_END", "AWAKE_START", "AWAKE_END",
+            "BROKEN_START", "BROKEN_END", "SNOOZE_START", "SNOOZE_END",
+    };
+
+    static JSONArray parseEventsBlob(byte[] raw) {
+        JSONArray out = new JSONArray();
+        if (raw == null || raw.length < 16) return out;
+        try {
+            for (String label : PHASE_LABELS) {
+                byte[] want = label.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+                for (int i = 10; i + 1 + want.length <= raw.length; i += 1) {
+                    if ((raw[i] & 0xff) != want.length) continue;
+                    boolean match = true;
+                    for (int k = 0; k < want.length; k += 1) {
+                        if (raw[i + 1 + k] != want[k]) { match = false; break; }
+                    }
+                    if (!match) continue;
+                    long ts = 0L;
+                    // Horodatage : 6 octets, immédiatement avant le quartet
+                    // [3 octets][longueur] qui précède l'étiquette.
+                    for (int k = i - 9; k <= i - 4; k += 1) {
+                        ts = (ts << 8) | (raw[k] & 0xffL);
+                    }
+                    if (ts < 1_000_000_000_000L || ts > 2_500_000_000_000L) continue;
+                    JSONObject ev = new JSONObject();
+                    ev.put("label", label);
+                    ev.put("t", ts);
+                    out.put(ev);
+                }
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    /** Décompresse un blob gzip si c'en est un. */
+    private static byte[] inflate(byte[] raw) {
+        if (raw == null || raw.length < 2) return raw;
+        if ((raw[0] & 0xff) != 0x1f || (raw[1] & 0xff) != 0x8b) return raw;
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(raw));
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close();
+            return out.toByteArray();
+        } catch (Exception e) {
+            return raw;
+        }
     }
 
     /** Sonde utilisée par la page de réglages : permissions et colonnes exposées. */

@@ -426,9 +426,17 @@
       const nightDate = dayOf(end);
       const duration = Math.round((endMs - startMs) / 60000);
 
-      // Phases : la colonne `events` d'abord, puis `recordFullData` en secours
-      // (certaines versions y sérialisent le même flux).
-      let events = decodePhaseEvents(r.events);
+      // Phases : le pont décode déjà le blob binaire de SAA. Le décodeur texte
+      // reste en secours pour les versions qui exposent des étiquettes ASCII.
+      let events = [];
+      if (Array.isArray(r.phaseEvents) && r.phaseEvents.length) {
+        events = r.phaseEvents.map((e) => ({
+          phase: String(e.label).split('_')[0].toLowerCase(),
+          edge: String(e.label).endsWith('_START') ? 'START' : 'END',
+          at: Number(e.t),
+        })).sort((a, b) => a.at - b.at);
+      }
+      if (!events.length) events = decodePhaseEvents(r.events);
       if (!events.length && typeof r.recordFullData === 'string') {
         events = decodePhaseEvents(r.recordFullData);
       }
@@ -753,7 +761,6 @@
     const rows = await all('sleep_nights');
     out.rows = rows.length;
     out.phasesDecoded = rows.reduce((a, r) => a + (r.stages_found || 0), 0);
-
     if (window.VitalSaa && window.VitalSaa.list) {
       try {
         const arr = JSON.parse(window.VitalSaa.list(String(Date.now() - 60 * 864e5)) || '[]');
