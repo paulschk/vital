@@ -74,6 +74,10 @@ main{max-width:720px;margin:0 auto;padding:18px var(--pad) 8px}
 .page-sub{color:var(--muted);font-size:.85rem;margin-bottom:16px}
 
 /* ── cartes ── */
+/* `hidden` doit toujours gagner : un `display` d'auteur écrase sinon l'attribut
+   et la carte reste visible alors qu'elle devrait être retirée du flux. */
+[hidden]{display:none!important}
+
 .card{
   background:var(--surface);border:1px solid var(--border-soft);
   border-radius:var(--r-md);padding:16px;margin-bottom:14px;

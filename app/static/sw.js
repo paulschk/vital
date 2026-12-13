@@ -21,11 +21,25 @@ self.addEventListener('notificationclick', (event) => {
     }),
   );
 });
-const CACHE = 'vital-v12';
-const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/manifest.webmanifest', '/icon.svg'];
+const CACHE = 'vital-v14';
+const ASSET_V = '14';
+const SHELL = ['/', '/index.html', `/style.css?v=${ASSET_V}`, `/app.js?v=${ASSET_V}`,
+               '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // `cache.addAll` respecte le cache HTTP : la nouvelle version du cache se
+  // remplissait avec les anciens fichiers et le déploiement restait invisible.
+  // `cache: 'reload'` force un aller-retour réseau pour chaque asset.
+  e.waitUntil(
+    caches.open(CACHE).then((c) =>
+      Promise.all(SHELL.map((u) =>
+        fetch(new Request(u, { cache: 'reload' })).then((res) => {
+          if (!res.ok) throw new Error(`precache ${u} → ${res.status}`);
+          return c.put(u, res);
+        })
+      ))
+    ).then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (e) => {

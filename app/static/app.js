@@ -891,23 +891,26 @@ async function loadHome() {
 async function checkUpdate() {
   const card = $('#updateCard');
   if (!card) return;
+  // Les gestionnaires sont posés avant toute sortie anticipée : un bouton sans
+  // handler laisse le tap devenir une sélection de texte.
+  let target = `https://github.com/${GITHUB_REPO}/releases/latest`;
+  $('#updateLink').onclick = () => {
+    const win = window.open(target, '_blank', 'noopener');
+    if (!win) location.href = target;
+  };
+  $('#updateDismiss').onclick = () => {
+    const pending = localStorage.getItem('vital.update.pending');
+    if (pending) localStorage.setItem('vital.update.dismissed', pending);
+    card.hidden = true;
+  };
+  card.hidden = true;
   try {
     const info = await api('/api/update');
     const dismissed = localStorage.getItem('vital.update.dismissed');
-    if (!info.behind || dismissed === String(info.latest)) {
-      card.hidden = true;
-      return;
-    }
+    if (!info.latest || !info.behind || dismissed === String(info.latest)) return;
+    target = info.url || target;
+    localStorage.setItem('vital.update.pending', String(info.latest));
     $('#updateText').textContent = `Version ${info.latest} disponible — tu utilises la ${info.current}.`;
-    const url = info.url || `https://github.com/${GITHUB_REPO}/releases/latest`;
-    $('#updateLink').onclick = () => {
-      const win = window.open(url, '_blank', 'noopener');
-      if (!win) location.href = url;
-    };
-    $('#updateDismiss').onclick = () => {
-      localStorage.setItem('vital.update.dismissed', String(info.latest));
-      card.hidden = true;
-    };
     card.hidden = false;
   } catch { /* hors ligne : on n'affiche rien */ }
 }
