@@ -2,6 +2,7 @@ package fr.poshaa.vital;
 
 import android.app.Activity;
 import android.app.AlarmManager;
+import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -24,6 +25,8 @@ import androidx.core.view.WindowInsetsCompat;
 import android.widget.FrameLayout;
 import android.Manifest;
 import android.content.pm.PackageManager;
+
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
 
@@ -84,15 +87,15 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
-        // targetSdk 36 impose l'affichage bord à bord. On le declare explicitement,
-        // puis on reserve l'espace des barres systeme sur la WebView : sans cela,
-        // l'en-tete passe sous la barre d'etat et la barre d'onglets sous la barre
-        // de navigation.
+        // targetSdk 36 impose l'affichage bord a bord. On reserve l'espace des
+        // barres sur la RACINE, pas sur la WebView : padding sur la racine =
+        // la WebView est mesuree dans la zone utile, donc le viewport CSS est
+        // correct (un padding sur la WebView ne reduit pas toujours celui-ci).
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             androidx.core.graphics.Insets bars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
-            web.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
         ViewCompat.requestApplyInsets(root);
@@ -178,6 +181,57 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "0";
             }
+        }
+
+        /** État réel des notifications : permission système et canal. */
+        @JavascriptInterface
+        public String notificationState() {
+            JSONObject o = new JSONObject();
+            try {
+                boolean granted = true;
+                if (Build.VERSION.SDK_INT >= 33) {
+                    granted = ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                            == PackageManager.PERMISSION_GRANTED;
+                }
+                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                boolean enabled = nm != null && nm.areNotificationsEnabled();
+                o.put("permission", granted);
+                o.put("enabled", enabled);
+                o.put("channel", nm != null && nm.getNotificationChannel(FastNotifier.CHANNEL) != null);
+            } catch (Exception ignored) { }
+            return o.toString();
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            act.runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    act.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+                } else {
+                    // Refus définitif : seul l'écran système peut le rétablir.
+                    try {
+                        Intent i = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                        i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.getPackageName());
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        ctx.startActivity(i);
+                    } catch (Exception ignored) { }
+                }
+            });
+        }
+
+        /** Notification de test immédiate, sans jeûne en cours. */
+        @JavascriptInterface
+        public void testNotification() {
+            FastNotifier.ensureChannel(ctx);
+            android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(ctx, FastNotifier.CHANNEL)
+                    : new Notification.Builder(ctx);
+            b.setSmallIcon(android.R.drawable.ic_menu_recent_history)
+                    .setContentTitle("Vital — test")
+                    .setContentText("Si tu lis ceci, les notifications fonctionnent.")
+                    .setAutoCancel(true);
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(4242, b.build());
         }
 
         @JavascriptInterface

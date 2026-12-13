@@ -1199,6 +1199,10 @@ async function renderSettings() {
     try { c = await window.LocalAPI.counts(); } catch (e) { /* silencieux */ }
   }
   const perm = native && native.sleepPermission ? native.sleepPermission() : 'unknown';
+  let notif = null;
+  if (native && native.notificationState) {
+    try { notif = JSON.parse(native.notificationState()); } catch (e) { notif = null; }
+  }
 
   body.innerHTML = `
     <div class="card">
@@ -1240,6 +1244,31 @@ async function renderSettings() {
       <p class="hint" id="settingsSleep" hidden></p>
     </div>` : ''}
   `;
+
+  if (local) {
+    const ok = notif ? (notif.permission && notif.enabled) : false;
+    body.insertAdjacentHTML('beforeend', `
+      <div class="card">
+        <div class="card-head"><h2>Notifications</h2>
+          <span class="badge ${ok ? 'ok' : 'off'}">${ok ? 'actives' : 'bloquées'}</span></div>
+        <div class="kv"><span>Permission</span><b>${notif ? (notif.permission ? 'accordée' : 'refusée') : '—'}</b></div>
+        <div class="kv"><span>Système</span><b>${notif ? (notif.enabled ? 'autorisées' : 'désactivées') : '—'}</b></div>
+        <div class="links">
+          <button class="btn ghost" data-act="notif-test">Tester</button>
+          <button class="btn ghost" data-act="notif-perm">Autoriser</button>
+        </div>
+        ${ok ? '' : '<p class="hint">Tant que ce badge est rouge, aucune notification ne peut apparaître — ni le minuteur de jeûne, ni l’alerte de fin.</p>'}
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Diagnostic</h2></div>
+        <p class="hint">Rassemble version, notifications, permission sommeil et colonnes lues. Le rapport est copié dans le presse-papiers.</p>
+        <div class="links">
+          <button class="btn ghost" data-act="diag">Copier le rapport</button>
+        </div>
+        <p class="hint" id="settingsDiag" hidden></p>
+      </div>
+    `);
+  }
 }
 
 (function bindSettings() {
@@ -1291,19 +1320,43 @@ async function renderSettings() {
         out.hidden = false;
         out.textContent = s.error ? `Échec : ${s.error}` : `${s.nights} nuit(s) lues.`;
       }
-      if (act === 'sleep-diag') {
-        const d = await window.LocalAPI.sleepDiagnostics();
-        const out = $('#settingsSleep');
-        out.hidden = false;
-        const parts = Object.entries(d.samples || {})
-          .filter(([, v]) => v && typeof v === 'object')
-          .map(([k, v]) => `${k}: ${v.len} car., ${v.decoded} phase(s)`);
-        out.textContent = `nuits ${d.rows} · phases ${d.phasesDecoded} · `
-          + `${parts.join(' · ') || 'aucune colonne texte'} · colonnes ${(d.columns || []).join(',')}`;
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(JSON.stringify(d)).catch(() => {});
+      if (act === 'sleep-diag' || act === 'diag') {
+        const report = {
+          version: (window.VitalNative && window.VitalNative.appVersion)
+            ? window.VitalNative.appVersion() : '—',
+          mode: window.VITAL_LOCAL ? 'local' : 'heberge',
+          notifications: null,
+          sleep: null,
+        };
+        try {
+          if (window.VitalNative && window.VitalNative.notificationState) {
+            report.notifications = JSON.parse(window.VitalNative.notificationState());
+          }
+        } catch (e) { report.notifications = String(e); }
+        try {
+          report.sleep = await window.LocalAPI.sleepDiagnostics();
+        } catch (e) { report.sleep = String(e); }
+
+        const txt = JSON.stringify(report, null, 1);
+        if (navigator.clipboard) await navigator.clipboard.writeText(txt).catch(() => {});
+        const out = $('#settingsDiag') || $('#settingsSleep');
+        if (out) { out.hidden = false; out.textContent = txt.slice(0, 600); }
+        toast('Rapport copié');
+      }
+      if (act === 'notif-test') {
+        const n = window.VitalNative;
+        if (n && n.testNotification) { n.testNotification(); toast('Notification envoyée'); }
+        else toast('Disponible seulement dans l’application');
+        setTimeout(renderSettings, 900);
+      }
+      if (act === 'notif-perm') {
+        const n = window.VitalNative;
+        if (n && n.requestNotificationPermission) {
+          n.requestNotificationPermission();
+          setTimeout(renderSettings, 1200);
+        } else {
+          toast('Disponible seulement dans l’application');
         }
-        toast('Diagnostic copié');
       }
     } catch (e) { toast(e.message); }
   });

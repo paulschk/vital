@@ -800,6 +800,12 @@
   };
   window.VITAL_LOCAL = true;
 
+  /* Au démarrage, un jeûne déjà en cours doit avoir sa notification : sans cela
+     elle n'apparaît qu'après une action dans l'interface. */
+  if (window.VitalNative && window.VitalNative.fastStart) {
+    setTimeout(() => { syncFastNotification(); }, 600);
+  }
+
   // Le natif rappelle après la demande de permission Sleep as Android.
   window.__sleepPermissionChanged = (granted) => {
     sleepSynced = false;
