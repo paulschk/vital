@@ -1173,6 +1173,70 @@ function openPortionSheet(food) {
 /* ─────────────── SOMMAIRE SOMMEIL (7 jours) ─────────────── */
 const WEEK_COLORS = { deep: '#1d4ed8', rem: '#a78bfa', light: '#60a5fa', awake: '#f59e0b' };
 
+/* ── jeûne : une barre par jour, le trait marque l'objectif du protocole ── */
+function renderFastWeek(f) {
+  const box = $('#homeFastWeek');
+  if (!box) return;
+  const badge = $('#fastWeekBadge');
+  const hint = $('#fastWeekHint');
+  if (!f) return;
+  const goal = Number(f.protocol_hours) || 16;
+  const pad = (n) => String(n).padStart(2, '0');
+
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - i);
+    const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    days.push({ key, d, hours: 0, sessions: 0 });
+  }
+  const add = (startIso, endIso) => {
+    if (!startIso) return;
+    const s = new Date(startIso);
+    const e = endIso ? new Date(endIso) : new Date();
+    const key = `${s.getFullYear()}-${pad(s.getMonth() + 1)}-${pad(s.getDate())}`;
+    const slot = days.find((x) => x.key === key);
+    if (!slot) return;
+    slot.hours += Math.max(0, (e - s) / 3600000);
+    slot.sessions += 1;
+  };
+  (f.history || []).forEach((x) => add(x.started_at, x.ended_at));
+  if (f.current) add(f.current.started_at, null);
+
+  const live = days.filter((d) => d.sessions > 0);
+  if (!live.length) {
+    box.innerHTML = '';
+    if (badge) badge.textContent = '—';
+    if (hint) hint.textContent = 'Aucun jeûne sur les 7 derniers jours.';
+    return;
+  }
+
+  const H = 66;
+  const maxH = Math.max(goal, ...live.map((d) => d.hours), 1);
+  const goalY = Math.round((goal / maxH) * H);
+  const fr = (v) => v.toFixed(1).replace('.', ',');
+
+  box.innerHTML = days.map((d) => {
+    const h = d.hours ? Math.max(6, Math.round((d.hours / maxH) * H)) : 2;
+    const done = d.hours >= goal;
+    const label = d.d.toLocaleDateString('fr-FR', { weekday: 'narrow' });
+    const fill = d.hours ? (done ? 'var(--accent)' : 'rgba(59,130,246,.45)') : 'rgba(255,255,255,.06)';
+    return `<div class="week-bar" title="${esc(`${d.key} · ${d.hours ? fr(d.hours) + ' h' : 'aucun jeûne'}`)}">
+      <div class="week-track">
+        <span class="week-goal" style="bottom:${goalY}px"></span>
+        <div class="week-stack" style="height:${h}px;background:${fill}"></div>
+      </div>
+      <span class="week-day">${esc(label)}</span>
+    </div>`;
+  }).join('');
+
+  const avg = live.reduce((a, d) => a + d.hours, 0) / live.length;
+  const hits = live.filter((d) => d.hours >= goal).length;
+  if (badge) badge.textContent = `${fr(avg)} h`;
+  if (hint) hint.textContent = `${live.length} jour(s) de jeûne · objectif ${goal} h atteint ${hits} fois · le trait marque l’objectif`;
+}
+
 function renderSleepWeek(stats) {
   const box = $('#homeSleepWeek');
   if (!box) return;
@@ -1278,6 +1342,7 @@ async function loadHome() {
     ]);
     $('#statusDot').classList.remove('off');
     renderSleepWeek(week);
+    renderFastWeek(fast);
     renderWeightHome(weight);
 
     // jeûne
@@ -1697,13 +1762,20 @@ let hcLastOutcome = null;
 function hcOpenReport(pending) { hcReport = { pending, parts: [], errors: [] }; }
 function hcDone(kind, label, data) {
   if (!hcReport) return;
-  if (data && data.ok) hcReport.parts.push(`${data.written} ${label}`);
-  else hcReport.errors.push((data && data.error) || 'erreur');
+  const written = (data && data.written) || 0;
+  const problems = (data && data.problems) || [];
+  if (written > 0) hcReport.parts.push(`${written} ${label}`);
+  if (problems.length) {
+    // Le système dit pourquoi, en clair : on le remonte tel quel.
+    hcReport.errors.push(`${problems.length} refusé(s) — ${problems[0]}`);
+  } else if (!written && data) {
+    hcReport.errors.push(String(data.error || 'refus') + (data.detail ? ` — ${data.detail}` : ''));
+  }
   if (--hcReport.pending > 0) return;
   const r = hcReport;
   hcReport = null;
   toast(r.errors.length
-    ? `Santé Connect : ${r.parts.join(', ') || 'rien'} · refusé (${r.errors[0]})`
+    ? `Santé Connect : ${r.parts.join(', ') || 'rien'} · ${r.errors[0]}`
     : `Santé Connect : ${r.parts.join(', ')} envoyés.`);
 }
 
@@ -1735,7 +1807,7 @@ window.VitalHealthCB = (tag, payload) => {
     loadFood();
     if (!document.getElementById('view-settings').hidden) renderSettings();
   } else if (tag === 'hc-write') {
-    if (!d.ok) toast(`Santé Connect : écriture refusée (${d.error || '?'})`);
+    if (!d.ok) toast(`Santé Connect : ${d.error || 'refus'}${d.detail ? ' — ' + d.detail : ''}`);
   } else if (tag === 'hc-sync-weight') {
     hcDone('weight', 'pesée', d);
   } else if (tag === 'hc-sync-sleep') {
@@ -1825,6 +1897,89 @@ async function syncHealthConnect() {
   if (hcPref(HC_READ_KEY)) setTimeout(() => readActivity(7), 2500);
 }
 
+/* ─────────────── CALCULATEUR D'OBJECTIF ─────────────── */
+/* Mifflin-St Jeor pour la dépense de repos, puis un facteur d'activité.
+   Les protéines et les lipides se calculent au poids corporel, les glucides
+   prennent le reste : c'est l'ordre qui compte, pas des pourcentages ronds. */
+const BODY_KEY = 'vital.body';
+
+function bodyProfile() {
+  try { return JSON.parse(localStorage.getItem(BODY_KEY) || 'null') || {}; } catch (e) { return {}; }
+}
+
+function saveBodyProfile(p) {
+  localStorage.setItem(BODY_KEY, JSON.stringify(p));
+}
+
+function calcTargets() {
+  const sex = $('#calcSex').value;
+  const age = Number($('#calcAge').value);
+  const h = Number($('#calcHeight').value);
+  const w = Number($('#calcWeight').value);
+  const act = Number($('#calcActivity').value);
+  const mode = $('#calcGoal').value;
+  const rate = Number($('#calcRate').value) || 0.5;
+
+  if (!(age >= 14 && age <= 99)) return { error: 'Âge : entre 14 et 99 ans.' };
+  if (!(h >= 120 && h <= 220)) return { error: 'Taille : entre 120 et 220 cm.' };
+  if (!(w >= 30 && w <= 250)) return { error: 'Poids : entre 30 et 250 kg.' };
+
+  // Mifflin-St Jeor.
+  const bmr = 10 * w + 6.25 * h - 5 * age + (sex === 'h' ? 5 : -161);
+  const tdee = bmr * act;
+
+  // 7 700 kcal par kilo : un rythme hebdomadaire devient un écart quotidien.
+  const direction = mode === 'cut' ? -1 : mode === 'bulk' ? 1 : 0;
+  const delta = (direction * rate * 7700) / 7;
+  let target = tdee + delta;
+  // Un déficit de plus de 25 % de la dépense se paie en muscle : on le plafonne.
+  const capped = mode === 'cut' ? Math.max(tdee * 0.75, target) : target;
+  const kcal = Math.round(capped / 10) * 10;
+
+  // Protéines 2,0 g/kg en perte, 1,8 sinon ; lipides 0,9 g/kg avec un plancher
+  // à 20 % des kcal ; glucides = ce qui reste.
+  const protein = Math.round((mode === 'cut' ? 2.0 : 1.8) * w);
+  const fat = Math.max(Math.round(0.9 * w), Math.round((kcal * 0.2) / 9));
+  const carbs = Math.round((kcal - protein * 4 - fat * 9) / 4);
+
+  return {
+    bmr: Math.round(bmr),
+    tdee: Math.round(tdee),
+    kcal,
+    protein,
+    fat,
+    carbs,
+    mode,
+    rate,
+    capped: capped !== target,
+    weight: w,
+  };
+}
+
+function renderCalcOut(t) {
+  const out = $('#calcOut');
+  if (!out) return;
+  out.hidden = false;
+  if (t.error) {
+    out.innerHTML = `<p class="hint">${esc(t.error)}</p>`;
+    return;
+  }
+  const fr = (v) => Number(v).toLocaleString('fr-FR');
+  out.innerHTML = `
+    <div class="kv"><span>Métabolisme de repos</span><b>${fr(t.bmr)} kcal</b></div>
+    <div class="kv"><span>Dépense estimée</span><b>${fr(t.tdee)} kcal</b></div>
+    <div class="kv"><span>Objectif calculé</span><b>${fr(t.kcal)} kcal</b></div>
+    <div class="kv"><span>Protéines</span><b>${fr(t.protein)} g</b></div>
+    <div class="kv"><span>Glucides</span><b>${fr(t.carbs)} g</b></div>
+    <div class="kv"><span>Lipides</span><b>${fr(t.fat)} g</b></div>
+    <p class="hint">${t.capped
+      ? `Déficit plafonné à 25 % de la dépense : au-delà, on perd surtout du muscle.`
+      : `${t.mode === 'maintain' ? 'Maintien' : `${t.rate} kg par semaine`} · protéines ${(t.protein / t.weight).toFixed(1)} g/kg, lipides ${(t.fat / t.weight).toFixed(1)} g/kg.`}</p>
+    <div class="links"><button class="btn" data-act="calc-apply">Appliquer à mes objectifs</button></div>`;
+  out.dataset.kcal = String(t.kcal);
+  out.dataset.protein = String(t.protein);
+}
+
 async function renderSettings() {
   const body = $('#settingsBody');
   if (!body) return;
@@ -1903,6 +2058,49 @@ async function renderSettings() {
                min="20" max="500" step="5" placeholder="auto" value="${g0.protein || ''}"/></div>
       <div class="links"><button class="btn" data-act="save-goal">Enregistrer</button></div>
       <p class="hint" id="settingsGoalOut" hidden></p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Calculateur d’objectif</h2>
+        <span class="badge" id="calcBadge">Mifflin-St Jeor</span></div>
+      <p class="hint">Dépense de repos par la formule de Mifflin-St Jeor, puis le niveau
+        d’activité. Le résultat remplit l’objectif du dessus.</p>
+      <div class="row two">
+        <label class="field"><span>Sexe</span>
+          <select class="input" id="calcSex">
+            <option value="h">Homme</option>
+            <option value="f">Femme</option>
+          </select></label>
+        <label class="field"><span>Âge</span>
+          <input class="input" id="calcAge" type="number" inputmode="numeric" min="14" max="99" step="1" placeholder="ans"/></label>
+      </div>
+      <div class="row two">
+        <label class="field"><span>Taille</span>
+          <input class="input" id="calcHeight" type="number" inputmode="numeric" min="120" max="220" step="1" placeholder="cm"/></label>
+        <label class="field"><span>Poids</span>
+          <input class="input" id="calcWeight" type="number" inputmode="decimal" min="30" max="250" step="0.1" placeholder="kg"/></label>
+      </div>
+      <label class="field"><span>Activité</span>
+        <select class="input" id="calcActivity">
+          <option value="1.2">Sédentaire — peu de marche</option>
+          <option value="1.375">Léger — 1 à 3 séances par semaine</option>
+          <option value="1.55">Modéré — 3 à 5 séances</option>
+          <option value="1.725">Soutenu — 6 à 7 séances</option>
+        </select></label>
+      <label class="field"><span>Objectif</span>
+        <select class="input" id="calcGoal">
+          <option value="cut">Perdre du poids</option>
+          <option value="maintain">Maintenir</option>
+          <option value="bulk">Prendre du poids</option>
+        </select></label>
+      <label class="field" id="calcRateField"><span>Rythme</span>
+        <select class="input" id="calcRate">
+          <option value="0.25">0,25 kg par semaine</option>
+          <option value="0.5" selected>0,5 kg par semaine</option>
+          <option value="0.75">0,75 kg par semaine</option>
+        </select></label>
+      <div class="links"><button class="btn ghost" data-act="calc">Calculer</button></div>
+      <div id="calcOut" hidden></div>
     </div>
 
     <p class="group-title">Jeûne</p>
@@ -2043,6 +2241,17 @@ async function renderSettings() {
     toast(`${MEAL_INFO[meal].label} : ${inp.checked ? 'suivi' : 'masqué'}.`);
   }));
 
+  // ── Calculateur : profil retenu d'une fois sur l'autre ──
+  const prof = bodyProfile();
+  const latestKg = state.weight && state.weight.latest ? state.weight.latest.kg : null;
+  if ($('#calcSex')) $('#calcSex').value = prof.sex || 'h';
+  if ($('#calcAge')) $('#calcAge').value = prof.age || '';
+  if ($('#calcHeight')) $('#calcHeight').value = prof.height || '';
+  if ($('#calcWeight')) $('#calcWeight').value = prof.weight || latestKg || '';
+  if ($('#calcActivity')) $('#calcActivity').value = prof.activity || '1.375';
+  if ($('#calcGoal')) $('#calcGoal').value = prof.goal || 'cut';
+  if ($('#calcRate')) $('#calcRate').value = prof.rate || '0.5';
+
   // ── Santé Connect : lecture de l'activité et écriture des mesures ──
   $$('#settingsBody [data-hc-toggle]').forEach((inp) => inp.addEventListener('change', () => {
     const kind = inp.dataset.hcToggle;
@@ -2098,6 +2307,29 @@ async function renderSettings() {
         await window.LocalAPI.clear();
         toast('Données effacées');
         renderSettings();
+      }
+      if (act === 'calc') {
+        saveBodyProfile({
+          sex: $('#calcSex').value,
+          age: Number($('#calcAge').value) || undefined,
+          height: Number($('#calcHeight').value) || undefined,
+          weight: Number($('#calcWeight').value) || undefined,
+          activity: $('#calcActivity').value,
+          goal: $('#calcGoal').value,
+          rate: $('#calcRate').value,
+        });
+        renderCalcOut(calcTargets());
+      }
+      if (act === 'calc-apply') {
+        const out = $('#calcOut');
+        const kcal = Number(out && out.dataset.kcal);
+        const protein = Number(out && out.dataset.protein);
+        if (!kcal) { toast('Calcule d’abord un objectif.'); return; }
+        if (!setGoals(kcal, protein)) return;
+        toast(`Objectif appliqué : ${kcal} kcal · ${protein} g de protéines.`);
+        renderSettings();
+        loadHome();
+        loadFood();
       }
       if (act === 'hc-perm') {
         const n = hcNative();

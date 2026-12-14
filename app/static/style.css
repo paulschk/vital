@@ -542,3 +542,8 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{width:0;hei
    pousser la carte hors de l'écran. */
 .feed-window{flex-wrap:wrap}
 .fw-value{min-width:0;overflow-wrap:anywhere}
+
+/* ── graphique jeûne de l'accueil : barres + trait d'objectif ── */
+.week-track{position:relative;display:flex;align-items:flex-end;width:100%;height:66px}
+.week-goal{position:absolute;left:-3%;right:-3%;border-top:1px dashed rgba(255,255,255,.32);pointer-events:none}
+.week-track .week-stack{width:100%;max-width:26px;margin:0 auto}

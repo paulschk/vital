@@ -252,6 +252,10 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
                 return@execute
             }
             try {
+                if (!kg.isFinite() || kg < 20.0 || kg > 400.0) {
+                    post(tag, JSONObject().put("ok", false).put("error", "poidsHorsBornes").toString())
+                    return@execute
+                }
                 val t = runCatching { Instant.parse(isoTime) }.getOrDefault(Instant.now())
                 val record = WeightRecord(
                     time = t,
@@ -268,10 +272,45 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
     }
 
     /**
-     * Nuits complètes avec leurs phases. `id` (la date de la nuit) sert
-     * d'identifiant stable : réécrire la même nuit remplace l'enregistrement au
-     * lieu d'en ajouter un second.
+     * Une nuit, ou null si elle n'est pas valide. Santé Connect rejette en bloc
+     * un enregistrement incohérent — d'où la vérification avant l'envoi :
+     * la fin doit suivre le départ, et les phases doivent tenir dans la nuit.
      */
+    private fun buildSleep(n: JSONObject): SleepSessionRecord? {
+        val start = runCatching { Instant.parse(n.getString("start")) }.getOrNull() ?: return null
+        val end = runCatching { Instant.parse(n.getString("end")) }.getOrNull() ?: return null
+        if (!end.isAfter(start)) return null
+
+        val stages = ArrayList<SleepSessionRecord.Stage>()
+        val raw = n.optJSONArray("stages") ?: JSONArray()
+        for (j in 0 until raw.length()) {
+            val s = raw.getJSONObject(j)
+            val type = stageTypeOf(s.optString("stage")) ?: continue
+            val from = runCatching { Instant.parse(s.getString("start")) }.getOrNull() ?: continue
+            val to = runCatching { Instant.parse(s.getString("end")) }.getOrNull() ?: continue
+            if (!to.isAfter(from)) continue
+            // Une phase hors de la nuit est refusée par le système : on la borne.
+            val a = if (from.isBefore(start)) start else from
+            val b = if (to.isAfter(end)) end else to
+            if (!b.isAfter(a)) continue
+            stages.add(SleepSessionRecord.Stage(startTime = a, endTime = b, stage = type))
+        }
+        stages.sortBy { it.startTime }
+
+        return SleepSessionRecord(
+            startTime = start,
+            startZoneOffset = offset(start),
+            endTime = end,
+            endZoneOffset = offset(end),
+            title = n.optString("title", "Nuit"),
+            notes = n.optString("notes", ""),
+            stages = stages,
+            metadata = Metadata.manualEntry(
+                clientRecordId = "vital-sleep-" + n.optString("id", start.toString()),
+            ),
+        )
+    }
+
     @JavascriptInterface
     fun writeSleep(json: String, tag: String) {
         io.execute {
@@ -280,46 +319,76 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
                 post(tag, JSONObject().put("ok", false).put("error", "unavailable").toString())
                 return@execute
             }
+            val problems = JSONArray()
+            var written = 0
             try {
                 val nights = JSONObject(json).optJSONArray("nights") ?: JSONArray()
-                val records = ArrayList<SleepSessionRecord>()
                 for (i in 0 until nights.length()) {
                     val n = nights.getJSONObject(i)
-                    val start = Instant.parse(n.getString("start"))
-                    val end = Instant.parse(n.getString("end"))
-                    val stages = ArrayList<SleepSessionRecord.Stage>()
-                    val raw = n.optJSONArray("stages") ?: JSONArray()
-                    for (j in 0 until raw.length()) {
-                        val s = raw.getJSONObject(j)
-                        val type = stageTypeOf(s.optString("stage")) ?: continue
-                        stages.add(SleepSessionRecord.Stage(
-                            startTime = Instant.parse(s.getString("start")),
-                            endTime = Instant.parse(s.getString("end")),
-                            stage = type,
-                        ))
+                    val id = n.optString("id", "#$i")
+                    val rec = buildSleep(n)
+                    if (rec == null) {
+                        problems.put("$id : bornes incohérentes")
+                        continue
                     }
-                    records.add(SleepSessionRecord(
-                        startTime = start,
-                        startZoneOffset = offset(start),
-                        endTime = end,
-                        endZoneOffset = offset(end),
-                        title = n.optString("title", "Nuit"),
-                        notes = n.optString("notes", ""),
-                        stages = stages,
-                        metadata = Metadata.manualEntry(
-                            clientRecordId = "vital-sleep-" + n.optString("id", start.toString()),
-                        ),
-                    ))
+                    // Une insertion par nuit : un enregistrement refusé ne fait
+                    // plus échouer les autres.
+                    try {
+                        runBlocking { c.insertRecords(listOf(rec)) }
+                        written++
+                    } catch (e: Exception) {
+                        problems.put("$id : " + (e.message ?: e.javaClass.simpleName))
+                    }
                 }
-                if (records.isNotEmpty()) runBlocking { c.insertRecords(records) }
-                post(tag, JSONObject().put("ok", true).put("written", records.size).toString())
+                post(tag, JSONObject()
+                    .put("ok", written > 0 || problems.length() == 0)
+                    .put("written", written)
+                    .put("problems", problems)
+                    .toString())
             } catch (e: Exception) {
                 post(tag, err(e))
             }
         }
     }
 
-    /** Un enregistrement par repas, identifiant stable : la journée se réécrit. */
+    /**
+     * Un enregistrement par repas, identifiant stable : la journée se réécrit.
+     * Un repas sans énergie (ou avec une valeur impossible) est écarté : Santé
+     * Connect lève une IllegalArgumentException sur ces enregistrements, et un
+     * seul suffisait à faire échouer toute la synchronisation.
+     */
+    private fun buildMeal(m: JSONObject): NutritionRecord? {
+        val start = runCatching { Instant.parse(m.getString("start")) }.getOrNull() ?: return null
+        val end = runCatching { Instant.parse(m.getString("end")) }.getOrNull() ?: return null
+        if (!end.isAfter(start)) return null
+        val kcal = m.optDouble("kcal", 0.0)
+        if (!kcal.isFinite() || kcal <= 0.0 || kcal > 20000.0) return null
+        fun grams(key: String): Double {
+            val v = m.optDouble(key, 0.0)
+            return if (!v.isFinite() || v < 0.0 || v > 5000.0) 0.0 else v
+        }
+        return NutritionRecord(
+            startTime = start,
+            startZoneOffset = offset(start),
+            endTime = end,
+            endZoneOffset = offset(end),
+            mealType = when (m.optString("meal")) {
+                "breakfast" -> 1
+                "lunch" -> 2
+                "dinner" -> 3
+                else -> 4
+            },
+            name = m.optString("name", "Repas"),
+            energy = Energy.kilocalories(kcal),
+            protein = Mass.grams(grams("protein")),
+            totalCarbohydrate = Mass.grams(grams("carbs")),
+            totalFat = Mass.grams(grams("fat")),
+            metadata = Metadata.manualEntry(
+                clientRecordId = "vital-meal-" + m.optString("id", start.toString()),
+            ),
+        )
+    }
+
     @JavascriptInterface
     fun writeNutrition(json: String, tag: String) {
         io.execute {
@@ -328,39 +397,30 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
                 post(tag, JSONObject().put("ok", false).put("error", "unavailable").toString())
                 return@execute
             }
+            val problems = JSONArray()
+            var written = 0
             try {
                 val meals = JSONObject(json).optJSONArray("meals") ?: JSONArray()
-                val records = ArrayList<NutritionRecord>()
                 for (i in 0 until meals.length()) {
                     val m = meals.getJSONObject(i)
-                    val start = Instant.parse(m.getString("start"))
-                    val end = Instant.parse(m.getString("end"))
-                    records.add(NutritionRecord(
-                        startTime = start,
-                        startZoneOffset = offset(start),
-                        endTime = end,
-                        endZoneOffset = offset(end),
-                        // Valeurs AOSP : 1 déjeuner-matin, 2 midi, 3 soir, 4 collation.
-                        // Les constantes Kotlin du SDK sont internes, ces entiers
-                        // sont la définition du format.
-                        mealType = when (m.optString("meal")) {
-                            "breakfast" -> 1
-                            "lunch" -> 2
-                            "dinner" -> 3
-                            else -> 4
-                        },
-                        name = m.optString("name", "Repas"),
-                        energy = Energy.kilocalories(m.optDouble("kcal", 0.0)),
-                        protein = Mass.grams(m.optDouble("protein", 0.0)),
-                        totalCarbohydrate = Mass.grams(m.optDouble("carbs", 0.0)),
-                        totalFat = Mass.grams(m.optDouble("fat", 0.0)),
-                        metadata = Metadata.manualEntry(
-                            clientRecordId = "vital-meal-" + m.optString("id", start.toString()),
-                        ),
-                    ))
+                    val id = m.optString("id", "#$i")
+                    val rec = buildMeal(m)
+                    if (rec == null) {
+                        problems.put("$id : valeurs incomplètes")
+                        continue
+                    }
+                    try {
+                        runBlocking { c.insertRecords(listOf(rec)) }
+                        written++
+                    } catch (e: Exception) {
+                        problems.put("$id : " + (e.message ?: e.javaClass.simpleName))
+                    }
                 }
-                if (records.isNotEmpty()) runBlocking { c.insertRecords(records) }
-                post(tag, JSONObject().put("ok", true).put("written", records.size).toString())
+                post(tag, JSONObject()
+                    .put("ok", written > 0 || problems.length() == 0)
+                    .put("written", written)
+                    .put("problems", problems)
+                    .toString())
             } catch (e: Exception) {
                 post(tag, err(e))
             }
