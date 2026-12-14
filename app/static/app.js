@@ -1919,6 +1919,8 @@ async function renderSettings() {
         <button class="btn ghost" data-act="hc-open">Ouvrir Santé Connect</button>
       </div>
       <div class="kv"><span>Autorisations accordées</span><b>${hcGrantedLine}</b></div>
+      <div class="kv"><span>Déclarées au système</span><b>${(hc.declared || []).length}</b></div>
+      <div class="kv"><span>Composant de justification</span><b>${hc.rationale ? 'présent' : 'absent'}</b></div>
       <div class="kv"><span>Activité lue</span><b>${esc(hcActLine)}</b></div>
       <p class="hint" id="settingsHc" ${hcLastOutcome ? '' : 'hidden'}>${esc(hcLastOutcome || '')}</p>
     </div>

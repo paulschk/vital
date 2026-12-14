@@ -54,11 +54,27 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Écran « pourquoi ces autorisations » ouvert depuis Santé Connect. -->
+            <!-- Android 13 et antérieurs : écran « pourquoi ces autorisations ». -->
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
         </activity>
+
+        <!-- Santé Connect, Android 14+ (imposé depuis l'API 36) : sans ce
+             composant de justification, Android retire silencieusement toutes
+             les permissions android.permission.health.* — l'écran de
+             consentement ne s'ouvre pas, le résultat revient vide, et
+             l'application n'apparaît nulle part dans Santé Connect. -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".FastService"

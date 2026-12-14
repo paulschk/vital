@@ -1,5 +1,7 @@
 package fr.poshaa.vital
 
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
@@ -93,11 +95,39 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
 
     // ─────────────────────────── état ───────────────────────────
 
+    /**
+     * Permissions `health.*` que le système reconnaît à ce paquet. Si la liste
+     * est vide alors que le manifeste les déclare, Android les a retirées : sans
+     * le composant de justification `VIEW_PERMISSION_USAGE`, c'est ce qu'il fait,
+     * en silence.
+     */
+    private fun declaredHealthPermissions(): List<String> = try {
+        val info = act.packageManager.getPackageInfo(
+            act.packageName, PackageManager.GET_PERMISSIONS)
+        (info.requestedPermissions ?: emptyArray())
+            .filter { it.startsWith("android.permission.health.") }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    /** Le composant de justification est-il résolvable ? */
+    private fun hasRationaleComponent(): Boolean = try {
+        val probe = Intent("android.intent.action.VIEW_PERMISSION_USAGE")
+            .addCategory("android.intent.category.HEALTH_PERMISSIONS")
+            .setPackage(act.packageName)
+        act.packageManager.queryIntentActivities(probe, 0)
+            .any { it.activityInfo.packageName == act.packageName }
+    } catch (e: Exception) {
+        false
+    }
+
     @JavascriptInterface
     fun status(): String {
         val c = client()
         val g = if (c != null) granted(c) else emptySet()
         return JSONObject()
+            .put("declared", JSONArray(declaredHealthPermissions()))
+            .put("rationale", hasRationaleComponent())
             .put("sdk", HealthConnectClient.getSdkStatus(act))
             .put("available", c != null)
             .put("needed", JSONArray(allPermissions().toList()))
