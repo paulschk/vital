@@ -822,10 +822,15 @@ async function loadFood() {
     $('#macroF').textContent = `${Math.round(t.fat)} / ${g.fatTarget} g`;
     const note = $('#kcalNote');
     if (note) {
-      const left = Math.round(g.kcal - t.kcal);
-      note.innerHTML = left >= 0
-        ? `Reste <b>${left} kcal</b> sur ${g.kcal} kcal.`
-        : `Objectif dépassé de <b>${Math.abs(left)} kcal</b> (${g.kcal}).`;
+      // L'activité du jour, quand elle est lue depuis Santé Connect, élargit
+      // l'objectif : la dépense réelle n'est pas celle du repos.
+      const act = hcActivityToday();
+      const ref = g.kcal + (act ? act.kcal : 0);
+      const left = Math.round(ref - t.kcal);
+      note.innerHTML = (left >= 0
+        ? `Reste <b>${left} kcal</b> sur ${ref} kcal`
+        : `Objectif dépassé de <b>${Math.abs(left)} kcal</b> sur ${ref} kcal`)
+        + (act ? ` (${g.kcal} + ${act.kcal} d’activité).` : '.');
     }
 
     renderMeals(day.entries);
@@ -1490,6 +1495,8 @@ $('#weightSave').addEventListener('click', async () => {
     await api('/api/weight', { method: 'POST', body: { kg, day: localDay() } });
     $('#weightInput').value = '';
     await loadWeight();
+    // Santé Connect attend un instant précis : on enregistre l'heure réelle.
+    hcWriteWeight(kg, new Date().toISOString());
     toast('Poids enregistré');
   } catch (e) { toast(e.message); }
 });
@@ -1604,6 +1611,180 @@ const SLEEP_PERM_LABEL = {
   granted: 'accordée', denied: 'refusée', missing: 'app absente', unknown: 'inconnue',
 };
 
+/* ─────────────── SANTÉ CONNECT ─────────────── */
+/* Magasin de données local à l'appareil : rien ne quitte le téléphone. Vital y
+   lit l'activité qu'une autre application y a déposée (Google Fit, Samsung
+   Health, podomètre) et y écrit ce qu'il mesure lui-même. Les deux
+   préférences restent sur l'appareil, hors export. */
+const HC_READ_KEY = 'vital.hc.read';
+const HC_WRITE_KEY = 'vital.hc.write';
+const HC_ACTIVITY_KEY = 'vital.hc.activity';
+/** Heures conventionnelles : Santé Connect exige un intervalle, l'app ne
+    stocke pas l'heure du repas. Le contenu (kcal, macros) est le vrai. */
+const MEAL_HOUR = { breakfast: ['08:00', '08:30'], lunch: ['12:30', '13:00'], dinner: ['20:00', '20:30'], snack: ['16:30', '16:45'] };
+
+function hcNative() { return window.VitalHealth || null; }
+function hcPref(k) { return localStorage.getItem(k) === '1'; }
+function hcSetPref(k, v) { localStorage.setItem(k, v ? '1' : '0'); }
+
+function hcStatus() {
+  const n = hcNative();
+  const empty = { available: false, sdk: 0, granted: [], canRead: false, canWrite: false };
+  if (!n) return empty;
+  try { return JSON.parse(n.status()); } catch (e) { return empty; }
+}
+
+/** Activité du jour, si elle a été lue aujourd'hui (sinon elle ne vaut rien). */
+function hcActivityToday() {
+  if (!hcPref(HC_READ_KEY)) return null;
+  try {
+    const a = JSON.parse(localStorage.getItem(HC_ACTIVITY_KEY) || 'null');
+    if (!a || !a.ok || !a.at || String(a.at).slice(0, 10) !== localDay()) return null;
+    return a.today || null;
+  } catch (e) { return null; }
+}
+
+function hcActivityWeek() {
+  try {
+    const a = JSON.parse(localStorage.getItem(HC_ACTIVITY_KEY) || 'null');
+    return a && a.ok ? a : null;
+  } catch (e) { return null; }
+}
+
+function readActivity(days = 7) {
+  const n = hcNative();
+  if (!n || !hcPref(HC_READ_KEY)) return;
+  if (!hcStatus().canRead) return;
+  n.readActivity(days, 'hc-read');
+}
+
+/** Écrit la pesée si l'écriture est activée et autorisée. */
+function hcWriteWeight(kg, isoTime) {
+  const n = hcNative();
+  if (!n || !hcPref(HC_WRITE_KEY)) return;
+  if (!hcStatus().canWrite) return;
+  n.writeWeight(kg, isoTime, 'hc-write');
+}
+
+/* Rapport de synchronisation : on compte les écritures en vol et on annonce le
+   résultat une fois, jamais une notification par appel. */
+let hcReport = null;
+function hcOpenReport(pending) { hcReport = { pending, parts: [], errors: [] }; }
+function hcDone(kind, label, data) {
+  if (!hcReport) return;
+  if (data && data.ok) hcReport.parts.push(`${data.written} ${label}`);
+  else hcReport.errors.push((data && data.error) || 'erreur');
+  if (--hcReport.pending > 0) return;
+  const r = hcReport;
+  hcReport = null;
+  toast(r.errors.length
+    ? `Santé Connect : ${r.parts.join(', ') || 'rien'} · refusé (${r.errors[0]})`
+    : `Santé Connect : ${r.parts.join(', ')} envoyés.`);
+}
+
+window.VitalHealthCB = (tag, payload) => {
+  let d = {};
+  try { d = JSON.parse(payload); } catch (e) { d = { ok: false, error: 'illisible' }; }
+
+  if (tag === 'hc-perm') {
+    toast(d.canRead || d.canWrite ? 'Santé Connect autorisé.' : 'Autorisations non accordées.');
+    if (hcPref(HC_READ_KEY)) readActivity(7);
+    if (!document.getElementById('view-settings').hidden) renderSettings();
+  } else if (tag === 'hc-read') {
+    localStorage.setItem(HC_ACTIVITY_KEY, JSON.stringify(d));
+    loadFood();
+    if (!document.getElementById('view-settings').hidden) renderSettings();
+  } else if (tag === 'hc-write') {
+    if (!d.ok) toast(`Santé Connect : écriture refusée (${d.error || '?'})`);
+  } else if (tag === 'hc-sync-weight') {
+    hcDone('weight', 'pesée', d);
+  } else if (tag === 'hc-sync-sleep') {
+    hcDone('sleep', 'nuits', d);
+  } else if (tag === 'hc-sync-nutrition') {
+    hcDone('meals', 'repas', d);
+  }
+};
+
+/** Envoie la pesée la plus récente, les 7 dernières nuits et les 7 derniers jours. */
+async function syncHealthConnect() {
+  const n = hcNative();
+  if (!n) { toast('Santé Connect indisponible sur cet appareil.'); return; }
+  if (!hcStatus().canWrite) { toast('Autorise d’abord Santé Connect.'); return; }
+
+  const iso = (ms) => new Date(ms).toISOString();
+  let nights = [];
+  let meals = [];
+
+  // pesée la plus récente
+  let latest = null;
+  try {
+    const w = await api('/api/weight?days=120');
+    latest = w.latest || null;
+  } catch (e) { /* silencieux */ }
+
+  // nuits, avec leurs phases
+  try {
+    const list = await api('/api/sleep?limit=7');
+    for (const nt of list) {
+      let segs = [];
+      try {
+        const det = await api(`/api/sleep/night/${nt.night_date}`);
+        segs = (det.segments || []).map((x) => ({ stage: x.stage, start: iso(x.from), end: iso(x.to) }));
+      } catch (e) { /* nuit sans détail : durée seule */ }
+      const start = nt.started_at || (segs[0] && segs[0].start);
+      const end = nt.ended_at || (segs.length ? segs[segs.length - 1].end : null);
+      if (start && end) {
+        nights.push({
+          id: nt.night_date,
+          start: iso(new Date(start).getTime()),
+          end: iso(new Date(end).getTime()),
+          title: `Nuit du ${frDate(nt.night_date)}`,
+          stages: segs,
+        });
+      }
+    }
+  } catch (e) { /* silencieux */ }
+
+  // repas des 7 derniers jours, un enregistrement par repas et par jour
+  for (let i = 0; i < 7; i++) {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - i);
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    try {
+      const log = await api(`/api/log?day=${day}`);
+      for (const m of MEAL_ORDER) {
+        const items = (log.entries || []).filter((e) => e.meal === m);
+        if (!items.length) continue;
+        const tot = items.reduce((a, e) => ({
+          kcal: a.kcal + (Number(e.kcal) || 0),
+          protein: a.protein + (Number(e.protein) || 0),
+          carbs: a.carbs + (Number(e.carbs) || 0),
+          fat: a.fat + (Number(e.fat) || 0),
+        }), { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+        const [h0, h1] = MEAL_HOUR[m] || ['12:00', '12:30'];
+        meals.push({
+          id: `${day}-${m}`,
+          meal: m,
+          name: `${MEAL_INFO[m].label} · ${items.length} aliment(s)`,
+          start: new Date(`${day}T${h0}:00`).toISOString(),
+          end: new Date(`${day}T${h1}:00`).toISOString(),
+          ...tot,
+        });
+      }
+    } catch (e) { /* silencieux */ }
+  }
+
+  const calls = (latest ? 1 : 0) + (nights.length ? 1 : 0) + (meals.length ? 1 : 0);
+  if (!calls) { toast('Rien à envoyer.'); return; }
+  hcOpenReport(calls);
+  // Instant ISO complet : le pont lit un Instant, pas une date locale.
+  if (latest) n.writeWeight(latest.kg, new Date(`${latest.date}T08:00:00`).toISOString(), 'hc-sync-weight');
+  if (nights.length) n.writeSleep(JSON.stringify({ nights }), 'hc-sync-sleep');
+  if (meals.length) n.writeNutrition(JSON.stringify({ meals }), 'hc-sync-nutrition');
+  if (hcPref(HC_READ_KEY)) setTimeout(() => readActivity(7), 2500);
+}
+
 async function renderSettings() {
   const body = $('#settingsBody');
   if (!body) return;
@@ -1626,6 +1807,18 @@ async function renderSettings() {
     try { fasting = await api('/api/fasting'); state.fasting = fasting; } catch (e) { fasting = null; }
   }
   const g0 = goals();
+  const hc = hcStatus();
+  const hcReadOn = hcPref(HC_READ_KEY);
+  const hcWriteOn = hcPref(HC_WRITE_KEY);
+  const hcAct = hcActivityWeek();
+  const hcLabel = !hc.available ? 'indisponible'
+    : (hc.canRead || hc.canWrite) ? 'connecté' : 'à autoriser';
+  const hcGrantedLine = hc.available && hc.needed
+    ? `${(hc.granted || []).length} / ${hc.needed.length}`
+    : '—';
+  const hcActLine = hcAct && hcAct.week
+    ? `${Number(hcAct.week.steps || 0).toLocaleString('fr-FR')} pas · ${hcAct.week.kcal} kcal (${hcAct.days} j)`
+    : '—';
   const ph = fasting ? fasting.protocol_hours : null;
   const windowText = ph === null
     ? '—'
@@ -1680,6 +1873,39 @@ async function renderSettings() {
       <p class="hint">${esc(windowText)} S’applique aux prochains jeûnes ; un jeûne en cours
         garde le protocole avec lequel il a été lancé.</p>
     </div>
+
+    ${local ? `
+    <p class="group-title">Santé Connect</p>
+    <div class="card">
+      <div class="card-head"><h2>Activité et partage</h2>
+        <span class="badge ${hc.available && (hc.canRead || hc.canWrite) ? 'ok' : 'off'}">${hcLabel}</span></div>
+      <p class="hint">Le magasin de données d’Android, <b>sur le téléphone</b> : rien ne
+        part sur un serveur, Vital ne fait aucun appel réseau. Il y lit l’activité
+        déposée par une autre application — Google Fit, Samsung Health ou le podomètre —
+        et y écrit ce qu’il mesure lui-même. Attention : Google Fit n’alimente la mesure
+        que s’il est lui-même relié à ce magasin.</p>
+      <div class="toggles">
+        <label class="toggle">
+          <span class="t-label">Lire mon activité (pas, calories)</span>
+          <input type="checkbox" data-hc-toggle="read" ${hcReadOn ? 'checked' : ''}/>
+          <span class="t-track"><span class="t-knob"></span></span>
+        </label>
+        <label class="toggle">
+          <span class="t-label">Écrire mes données (poids, nuits, repas)</span>
+          <input type="checkbox" data-hc-toggle="write" ${hcWriteOn ? 'checked' : ''}/>
+          <span class="t-track"><span class="t-knob"></span></span>
+        </label>
+      </div>
+      <div class="links">
+        <button class="btn ghost" data-act="hc-perm">Autoriser</button>
+        <button class="btn ghost" data-act="hc-sync">Synchroniser</button>
+        <button class="btn ghost" data-act="hc-open">Ouvrir Santé Connect</button>
+      </div>
+      <div class="kv"><span>Autorisations accordées</span><b>${hcGrantedLine}</b></div>
+      <div class="kv"><span>Activité lue</span><b>${esc(hcActLine)}</b></div>
+      <p class="hint" id="settingsHc" hidden></p>
+    </div>
+    ` : ''}
 
     <p class="group-title">Application</p>
     <div class="card">
@@ -1775,6 +2001,14 @@ async function renderSettings() {
     toast(`${MEAL_INFO[meal].label} : ${inp.checked ? 'suivi' : 'masqué'}.`);
   }));
 
+  // ── Santé Connect : lecture de l'activité et écriture des mesures ──
+  $$('#settingsBody [data-hc-toggle]').forEach((inp) => inp.addEventListener('change', () => {
+    const kind = inp.dataset.hcToggle;
+    hcSetPref(kind === 'read' ? HC_READ_KEY : HC_WRITE_KEY, inp.checked);
+    if (inp.checked && kind === 'read') readActivity(7);
+    toast(`Santé Connect : ${kind === 'read' ? 'lecture de l’activité' : 'écriture des données'} ${inp.checked ? 'activée' : 'désactivée'}.`);
+  }));
+
   // ── Jeûne : protocole, réglable ici comme dans l'onglet Jeûne ──
   const pc = $('#settingsProtocolChips');
   if (pc && fasting) {
@@ -1822,6 +2056,19 @@ async function renderSettings() {
         await window.LocalAPI.clear();
         toast('Données effacées');
         renderSettings();
+      }
+      if (act === 'hc-perm') {
+        const n = hcNative();
+        if (!n || !hcStatus().available) {
+          toast('Santé Connect n’est pas disponible sur cet appareil.');
+          return;
+        }
+        n.requestPermissions('hc-perm');
+      }
+      if (act === 'hc-sync') await syncHealthConnect();
+      if (act === 'hc-open') {
+        const n = hcNative();
+        if (n) n.openSettings();
       }
       if (act === 'sleep-perm') {
         if (window.VitalNative && window.VitalNative.requestSleepPermission) {
@@ -1925,3 +2172,8 @@ if (window.VITAL_LOCAL) {
 
 /* ─────────────── démarrage ─────────────── */
 showView('home');
+
+/* Activité du jour relue à l'ouverture : sans cela, la note d'objectif
+   travaillerait sur les chiffres de la veille. Le pont répond quand il a
+   fini, la page n'attend pas. */
+if (hcPref(HC_READ_KEY)) setTimeout(() => readActivity(7), 1200);

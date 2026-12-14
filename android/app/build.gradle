@@ -1,5 +1,9 @@
 plugins {
     id 'com.android.application'
+    // Le SDK Santé Connect expose des fonctions suspendues : le pont est écrit
+    // en Kotlin pour les appeler correctement plutôt que de reconstruire des
+    // continuations à la main depuis Java.
+    id 'org.jetbrains.kotlin.android' version '2.0.21'
 }
 
 /*
@@ -7,8 +11,9 @@ plugins {
  *
  * Les fichiers de l'interface sont embarqués dans `assets/` : l'app démarre sans
  * réseau et sans serveur. Les données vivent dans IndexedDB, côté WebView.
- * Trois ponts natifs : sommeil (content provider de Sleep as Android),
- * notifications (alarmes exactes) et mise à jour (téléchargement + installation).
+ * Quatre ponts natifs : sommeil (content provider de Sleep as Android),
+ * notifications (alarmes exactes), mise à jour (téléchargement + installation)
+ * et Santé Connect (lecture de l'activité, écriture des données mesurées).
  */
 
 android {
@@ -17,10 +22,10 @@ android {
 
     defaultConfig {
         applicationId "fr.poshaa.vital"
-        minSdk 24
+        minSdk 26   // Health Connect exige l'API 26
         targetSdk 36
-        versionCode 22400
-        versionName "2.24.0"
+        versionCode 22500
+        versionName "2.25.0"
     }
 
     buildTypes {
@@ -36,6 +41,10 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
     lint {
         checkReleaseBuilds false
     }
@@ -44,6 +53,10 @@ android {
 dependencies {
     implementation 'androidx.core:core:1.13.1'
     implementation 'androidx.webkit:webkit:1.11.0'
+    implementation 'androidx.activity:activity:1.9.3'
+    // Santé Connect : magasin de données local à l'appareil, sans serveur.
+    implementation 'androidx.health.connect:connect-client:1.1.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
 }
 
 /* L'interface est la même que la version hébergée : une seule source. */

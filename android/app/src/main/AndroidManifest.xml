@@ -19,8 +19,20 @@
     <!-- Lecture seule de l'historique Sleep as Android (content provider). -->
     <uses-permission android:name="com.urbandroid.sleep.READ" />
 
+    <!-- Santé Connect. Le magasin est local à l'appareil : aucune donnée ne
+         quitte le téléphone. On lit l'activité (pas, calories actives) déposée
+         par Google Fit, Samsung Health ou le podomètre, et on y écrit ce que
+         Vital mesure : poids, nuits avec leurs phases, repas. -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.WRITE_WEIGHT" />
+    <uses-permission android:name="android.permission.health.WRITE_SLEEP" />
+    <uses-permission android:name="android.permission.health.WRITE_NUTRITION" />
+
     <queries>
         <package android:name="com.urbandroid.sleep" />
+        <!-- Android 13 et antérieurs : Santé Connect est une application à part. -->
+        <package android:name="com.google.android.apps.healthdata" />
     </queries>
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -41,6 +53,10 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Écran « pourquoi ces autorisations » ouvert depuis Santé Connect. -->
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
         </activity>
 

@@ -18,7 +18,13 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.activity.result.contract.ActivityResultContract;
+import androidx.health.connect.client.PermissionController;
 import androidx.webkit.WebViewAssetLoader;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -44,6 +50,16 @@ public class MainActivity extends Activity {
     /** Onglet demandé avant que la page ne soit chargée (démarrage à froid). */
     private String pendingView;
     private boolean pageReady;
+
+    /** Pont Santé Connect (magasin local à l'appareil). */
+    private HealthBridge health;
+    /**
+     * Écran d'autorisation Santé Connect. L'activité dérive de `Activity` et non
+     * de `ComponentActivity` : `registerForActivityResult` n'est pas disponible,
+     * on pilote donc le contrat à la main avec `startActivityForResult`.
+     */
+    private ActivityResultContract<Set<String>, Set<String>> healthPermContract;
+    private static final int REQ_HEALTH = 8801;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -131,6 +147,17 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new SleepBridge(this), "VitalSaa");
         web.addJavascriptInterface(new NativeBridge(this), "VitalNative");
+
+        // Santé Connect : lecture de l'activité, écriture des mesures. Aucun
+        // réseau — le magasin est local à l'appareil.
+        health = new HealthBridge(this, web);
+        web.addJavascriptInterface(health, "VitalHealth");
+        try {
+            healthPermContract = PermissionController.createRequestPermissionResultContract();
+        } catch (Throwable t) {
+            // Module absent sur cet appareil : le pont dira "indisponible".
+            healthPermContract = null;
+        }
 
         FrameLayout root = new FrameLayout(this);
         root.addView(web, new FrameLayout.LayoutParams(
@@ -381,6 +408,30 @@ public class MainActivity extends Activity {
             web.evaluateJavascript(
                 "window.__sleepPermissionChanged && window.__sleepPermissionChanged(" + granted + ")",
                 null);
+        }
+    }
+
+    /** Ouvre l'écran d'autorisation Santé Connect. */
+    public void requestHealthPermissions(String[] permissions) {
+        if (healthPermContract == null) {
+            if (health != null) health.deliverPermissions(Collections.emptySet());
+            return;
+        }
+        Set<String> wanted = new HashSet<>(Arrays.asList(permissions));
+        try {
+            startActivityForResult(healthPermContract.createIntent(this, wanted), REQ_HEALTH);
+        } catch (Exception e) {
+            // Aucun écran Santé Connect sur cet appareil.
+            if (health != null) health.deliverPermissions(Collections.emptySet());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_HEALTH && healthPermContract != null && health != null) {
+            Set<String> granted = healthPermContract.parseResult(resultCode, data);
+            health.deliverPermissions(granted == null ? Collections.emptySet() : granted);
         }
     }
 
