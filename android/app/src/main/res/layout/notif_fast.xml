@@ -65,4 +65,16 @@
         android:ellipsize="end"
         android:textSize="13sp"
         android:textColor="#9ca3af" />
+
+    <!-- Fenêtre d'alimentation : présente dans les trois régimes, pour qu'on
+         sache toujours quand manger sans ouvrir l'application. -->
+    <TextView
+        android:id="@+id/notif_line3"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="1dp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textSize="12sp"
+        android:textColor="#93c5fd" />
 </LinearLayout>

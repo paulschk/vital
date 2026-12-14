@@ -156,6 +156,20 @@ public final class FastNotifier {
             text = "Période d’alimentation terminée";
         }
 
+        /* Fenêtre d'alimentation, toujours affichée : ses bornes pendant le
+           jeûne, le temps restant dès qu'elle est ouverte. */
+        String windowLine;
+        if (targetHours >= 24) {
+            windowLine = "Repas : aucune fenêtre sur un jeûne de 24 h";
+        } else if (now < endAt) {
+            windowLine = String.format("Fenêtre repas %s → %s", hhmm(endAt), hhmm(windowEnd));
+        } else if (now < windowEnd) {
+            windowLine = String.format("Fenêtre repas · reste %s · jusqu’à %s",
+                    shortSpan(windowEnd - now), hhmm(windowEnd));
+        } else {
+            windowLine = String.format("Fenêtre repas terminée à %s", hhmm(windowEnd));
+        }
+
         String title = phaseText + " — " + elapsedLabel(now - startMs);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(ctx, CHANNEL)
@@ -163,7 +177,7 @@ public final class FastNotifier {
 
         b.setSmallIcon(android.R.drawable.ic_menu_recent_history)
                 .setContentTitle(title)
-                .setContentText(text)
+                .setContentText(text + " · " + windowLine)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .setShowWhen(false)
@@ -196,6 +210,7 @@ public final class FastNotifier {
         views.setTextViewText(R.id.notif_phase, phaseText + " —");
         views.setChronometer(R.id.notif_timer, monoBase, "%s", true);
         views.setTextViewText(R.id.notif_line2, text);
+        views.setTextViewText(R.id.notif_line3, windowLine);
         views.setOnClickPendingIntent(R.id.notif_root, pi);
         b.setCustomContentView(views);
 

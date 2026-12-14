@@ -173,6 +173,12 @@ public class MainActivity extends ComponentActivity {
             healthPermLauncher = null;
         }
 
+        /* Une notification posée par une version précédente garde son ancienne
+           mise en page tant que rien ne la reconstruit : après une mise à jour,
+           le volet continuerait d'afficher l'ancien format. On la rafraîchit à
+           l'ouverture de l'application. */
+        try { FastNotifier.refresh(this); } catch (Throwable ignored) { }
+
         FrameLayout root = new FrameLayout(this);
         root.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
