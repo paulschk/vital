@@ -76,6 +76,12 @@ public class MainActivity extends Activity {
         // fixes. On le coupe côté vue.
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
 
+        // La barre de défilement est un artefact de navigateur : on la retire au
+        // niveau de la vue native. Le CSS seul ne suffit pas — un WebView peut
+        // dessiner sa propre barre, indépendamment de celle du document.
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+
         // getUserMedia (scan de code-barres) exige que le WebView accepte la
         // demande de permission média : sans ce client, la caméra est refusée
         // en silence et le scan reste noir.
