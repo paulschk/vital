@@ -7,7 +7,7 @@
 <meta name="description" content="Vital — jeûne intermittent, nutrition et sommeil, auto-hébergé."/>
 <title>Vital</title>
 <link rel="manifest" href="manifest.webmanifest"/>
-<link rel="stylesheet" href="style.css?v=36"/>
+<link rel="stylesheet" href="style.css?v=37"/>
 <link rel="icon" href="icon.svg" type="image/svg+xml"/>
 </head>
 <body>
@@ -218,9 +218,10 @@
       </div>
     </div>
 
-    <!-- repas de destination, puis recherche : le geste d'ajout reste en haut -->
-    <div class="meal-chips" id="mealChips"></div>
-    <div class="card">
+    <!-- destination et recherche réunis : on choisit le repas et on cherche
+         dans le même geste, sans descendre la page -->
+    <div class="card add-card">
+      <div class="meal-chips" id="mealChips"></div>
       <div class="searchbox">
         <input class="input" id="foodQuery" placeholder="Rechercher un aliment, une marque…"
                autocomplete="off" enterkeyhint="search" />
@@ -377,6 +378,6 @@
 
 <script src="seed-foods.js"></script>
 <script src="local.js"></script>
-<script src="app.js?v=36"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

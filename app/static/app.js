@@ -800,7 +800,7 @@ function renderMeals(entries) {
     state.meal = m;
     renderMealChips();
     renderMeals(state.today?.entries || []);
-    $('#mealHint').textContent = `Les ajouts vont au ${MEAL_INFO[state.meal].label.toLowerCase()}.`;
+    $('#mealHint').innerHTML = `Ajouts vers <b>${MEAL_INFO[state.meal].label.toLowerCase()}</b>.`;
   }));
 
   $$('#mealCards .li-del').forEach((b) => b.addEventListener('click', async () => {
@@ -874,9 +874,9 @@ function renderMealChips() {
     state.meal = c.dataset.mealChip;
     renderMealChips();
     renderMeals(state.today?.entries || []);
-    $('#mealHint').textContent = `Les ajouts vont au ${MEAL_INFO[state.meal].label.toLowerCase()}.`;
+    $('#mealHint').innerHTML = `Ajouts vers <b>${MEAL_INFO[state.meal].label.toLowerCase()}</b>.`;
   }));
-  $('#mealHint').textContent = `Les ajouts vont au ${MEAL_INFO[state.meal].label.toLowerCase()}.`;
+  $('#mealHint').innerHTML = `Ajouts vers <b>${MEAL_INFO[state.meal].label.toLowerCase()}</b>.`;
 }
 
 async function lookupBarcode(code) {

@@ -497,3 +497,11 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{width:0;hei
 .subtab .badge{font-size:.68rem;padding:1px 7px}
 .subtab.is-on{background:var(--surface);border-color:var(--accent);color:#fff}
 .subview{animation:viewIn .22s cubic-bezier(.22,1,.36,1)}
+
+/* ── carte d'ajout : destination et recherche réunies ── */
+.add-card{padding:13px 15px 11px}
+.add-card .meal-chips{gap:5px;padding-bottom:0;margin-bottom:11px}
+.add-card .meal-chips .chip{padding:6px 9px;font-size:.8rem}
+.add-card .searchbox{margin-bottom:6px}
+.add-card .hint{margin:0}
+.add-card .hint b{color:var(--text)}
