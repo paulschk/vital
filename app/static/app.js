@@ -549,15 +549,44 @@ const MEAL_INFO = {
 };
 const MEAL_ORDER = ['breakfast', 'lunch', 'dinner', 'snack'];
 
+/* ── repas suivis : le choix se fait dans les Réglages et s'applique partout.
+      Stocké sur l'appareil : c'est une préférence d'affichage, pas une donnée
+      de santé, elle n'a rien à faire dans un export. ── */
+const MEALS_KEY = 'vital.meals';
+
+function enabledMeals() {
+  let prefs = null;
+  try { prefs = JSON.parse(localStorage.getItem(MEALS_KEY) || 'null'); } catch (e) { prefs = null; }
+  const on = MEAL_ORDER.filter((m) => !prefs || prefs[m] !== false);
+  // Un menu sans aucun repas n'a pas de sens : on retombe sur les quatre.
+  return on.length ? on : MEAL_ORDER.slice();
+}
+
+function isMealEnabled(m) { return enabledMeals().includes(m); }
+
+function setMealEnabled(m, on) {
+  const prefs = {};
+  MEAL_ORDER.forEach((k) => { prefs[k] = isMealEnabled(k); });
+  prefs[m] = !!on;
+  if (!MEAL_ORDER.some((k) => prefs[k])) {
+    toast('Il faut garder au moins un repas suivi.');
+    return false;
+  }
+  localStorage.setItem(MEALS_KEY, JSON.stringify(prefs));
+  // Le repas de destination ne peut pas être un repas masqué.
+  if (!isMealEnabled(state.meal)) state.meal = enabledMeals()[0];
+  return true;
+}
+
 state.day = localDay();
 state.meal = defaultMeal();
 
 function defaultMeal() {
   const h = new Date().getHours();
-  if (h < 11) return 'breakfast';
-  if (h < 15) return 'lunch';
-  if (h < 22) return 'dinner';
-  return 'snack';
+  const natural = h < 11 ? 'breakfast' : h < 15 ? 'lunch' : h < 22 ? 'dinner' : 'snack';
+  // Si l'heure tombe sur un repas que l'utilisateur ne suit pas, on prend le
+  // premier repas suivi plutôt que de sélectionner un repas invisible.
+  return isMealEnabled(natural) ? natural : enabledMeals()[0];
 }
 
 /** Deux onglets : repas enregistrés et habitudes. */
@@ -690,7 +719,7 @@ $('#saveMealBtn').addEventListener('click', () => {
   // quelque chose : enregistrer un repas vide n'a aucun sens.
   let entries = (state.today?.entries || []).filter((e) => e.meal === state.meal);
   if (!entries.length) {
-    const alt = ['lunch', 'dinner', 'breakfast', 'snack']
+    const alt = enabledMeals()
       .find((slot) => (state.today?.entries || []).some((e) => e.meal === slot));
     if (alt) {
       state.meal = alt;
@@ -700,7 +729,7 @@ $('#saveMealBtn').addEventListener('click', () => {
   }
   if (!entries.length) { toast('Aucun aliment dans la journée'); return; }
   state.editingMeal = null;
-  const label = (MEAL_ORDER.includes(state.meal) ? MEAL_INFO[state.meal].label : 'Repas');
+  const label = (isMealEnabled(state.meal) ? MEAL_INFO[state.meal].label : 'Repas');
   $('#mealName').value = label;
   $('#mealSaveRow').hidden = true;
   $('#mealSaveForm').hidden = false;
@@ -766,7 +795,7 @@ function renderMeals(entries) {
   const groups = { breakfast: [], lunch: [], dinner: [], snack: [] };
   entries.forEach((e) => { (groups[e.meal] || groups.snack).push(e); });
 
-  $('#mealCards').innerHTML = MEAL_ORDER.map((m) => {
+  $('#mealCards').innerHTML = enabledMeals().map((m) => {
     const items = groups[m];
     const kcal = items.reduce((s, e) => s + (e.kcal || 0), 0);
     const info = MEAL_INFO[m];
@@ -866,7 +895,7 @@ async function quickAdd(food, grams) {
 
 /* sélecteur de repas : dit où l'aliment va atterrir */
 function renderMealChips() {
-  $('#mealChips').innerHTML = MEAL_ORDER.map((m) => `
+  $('#mealChips').innerHTML = enabledMeals().map((m) => `
     <button class="chip ${state.meal === m ? 'active' : ''}" data-meal-chip="${m}">
       ${MEAL_INFO[m].icon} ${MEAL_INFO[m].label}
     </button>`).join('');
@@ -1543,6 +1572,18 @@ async function renderSettings() {
   if (local && window.LocalAPI && window.LocalAPI.counts) {
     try { c = await window.LocalAPI.counts(); } catch (e) { /* silencieux */ }
   }
+  // Le protocole de jeûne se règle aussi ici : on lit l'état courant avant de
+  // construire la page, sinon l'onglet Réglages afficherait une valeur périmée.
+  let fasting = state.fasting;
+  if (!fasting || !fasting.protocols) {
+    try { fasting = await api('/api/fasting'); state.fasting = fasting; } catch (e) { fasting = null; }
+  }
+  const ph = fasting ? fasting.protocol_hours : null;
+  const windowText = ph === null
+    ? '—'
+    : (ph >= 24 ? 'Aucune fenêtre alimentaire : le jeûne couvre la journée entière.'
+                : `${24 - ph} h pour manger, ${ph} h de jeûne.`);
+
   const perm = native && native.sleepPermission ? native.sleepPermission() : 'unknown';
   let notif = null;
   if (native && native.notificationState) {
@@ -1550,6 +1591,32 @@ async function renderSettings() {
   }
 
   body.innerHTML = `
+    <p class="group-title">Alimentation</p>
+    <div class="card">
+      <div class="card-head"><h2>Repas suivis</h2>
+        <span class="badge" id="settingsMealsBadge">${enabledMeals().length}/${MEAL_ORDER.length}</span></div>
+      <p class="hint">Ce que tu ne suis pas disparaît de l’onglet Alimentation : plus de
+        pastille, plus de section vide.</p>
+      <div class="toggles">
+        ${MEAL_ORDER.map((m) => `
+          <label class="toggle">
+            <span class="t-label">${MEAL_INFO[m].icon} ${MEAL_INFO[m].label}</span>
+            <input type="checkbox" data-meal-toggle="${m}" ${isMealEnabled(m) ? 'checked' : ''}/>
+            <span class="t-track"><span class="t-knob"></span></span>
+          </label>`).join('')}
+      </div>
+    </div>
+
+    <p class="group-title">Jeûne</p>
+    <div class="card">
+      <div class="card-head"><h2>Protocole</h2>
+        <span class="badge" id="settingsProtocolBadge">${ph === null ? '—' : `${ph} h`}</span></div>
+      <div class="chips" id="settingsProtocolChips"></div>
+      <p class="hint">${esc(windowText)} S’applique aux prochains jeûnes ; un jeûne en cours
+        garde le protocole avec lequel il a été lancé.</p>
+    </div>
+
+    <p class="group-title">Application</p>
     <div class="card">
       <div class="card-head"><h2>Application</h2>
         <span class="badge ${local ? 'ok' : ''}">${local ? 'locale' : 'hébergée'}</span></div>
@@ -1613,6 +1680,29 @@ async function renderSettings() {
         <p class="hint" id="settingsDiag" hidden></p>
       </div>
     `);
+  }
+
+  // ── Alimentation : repas suivis ──
+  $$('#settingsBody [data-meal-toggle]').forEach((inp) => inp.addEventListener('change', () => {
+    const meal = inp.dataset.mealToggle;
+    if (!setMealEnabled(meal, inp.checked)) { inp.checked = !inp.checked; return; }
+    const b = $('#settingsMealsBadge');
+    if (b) b.textContent = `${enabledMeals().length}/${MEAL_ORDER.length}`;
+    renderMealChips();
+    renderMeals(state.today?.entries || []);
+    toast(`${MEAL_INFO[meal].label} : ${inp.checked ? 'suivi' : 'masqué'}.`);
+  }));
+
+  // ── Jeûne : protocole, réglable ici comme dans l'onglet Jeûne ──
+  const pc = $('#settingsProtocolChips');
+  if (pc && fasting) {
+    pc.innerHTML = fasting.protocols.map((h) => `
+      <button class="chip ${h === fasting.protocol_hours ? 'active' : ''}" data-h="${h}">${h}:${24 - h}</button>`).join('');
+    $$('#settingsProtocolChips .chip').forEach((c) => c.addEventListener('click', async () => {
+      await api('/api/fasting/protocol', { method: 'POST', body: { protocol_hours: Number(c.dataset.h) } });
+      loadFasting();     // l'onglet Jeûne doit suivre sans attendre
+      renderSettings();
+    }));
   }
 }
 
