@@ -1767,16 +1767,22 @@ function hcDone(kind, label, data) {
   if (written > 0) hcReport.parts.push(`${written} ${label}`);
   if (problems.length) {
     // Le système dit pourquoi, en clair : on le remonte tel quel.
-    hcReport.errors.push(`${problems.length} refusé(s) — ${problems[0]}`);
+    hcReport.errors.push(`${label} : ${problems.length} refusé(s) — ${problems[0]}`);
   } else if (!written && data) {
-    hcReport.errors.push(String(data.error || 'refus') + (data.detail ? ` — ${data.detail}` : ''));
+    hcReport.errors.push(`${label} : ` + String(data.error || 'refus')
+      + (data.detail ? ` — ${data.detail}` : '')
+      + (data.where ? ` [${data.where}]` : ''));
   }
   if (--hcReport.pending > 0) return;
   const r = hcReport;
   hcReport = null;
-  toast(r.errors.length
+  const msg = r.errors.length
     ? `Santé Connect : ${r.parts.join(', ') || 'rien'} · ${r.errors[0]}`
-    : `Santé Connect : ${r.parts.join(', ')} envoyés.`);
+    : `Santé Connect : ${r.parts.join(', ')} envoyés.`;
+  hcLastOutcome = msg;
+  toast(msg);
+  const line = document.getElementById('settingsHc');
+  if (line) { line.hidden = false; line.textContent = msg; }
 }
 
 window.VitalHealthCB = (tag, payload) => {
@@ -1806,8 +1812,22 @@ window.VitalHealthCB = (tag, payload) => {
     localStorage.setItem(HC_ACTIVITY_KEY, JSON.stringify(d));
     loadFood();
     if (!document.getElementById('view-settings').hidden) renderSettings();
+  } else if (tag === 'hc-test') {
+    const msg = d.ok
+      ? `Test réussi : écriture puis effacement d’un enregistrement neutre (${d.delete === 'ok' ? 'effacé' : 'effacement : ' + d.delete}).`
+      : `Test refusé — ${d.error ? d.error + ' — ' : ''}${d.insert || '?'}`;
+    hcLastOutcome = msg;
+    toast(d.ok ? 'Test d’écriture réussi.' : 'Test d’écriture refusé.');
+    const line = document.getElementById('settingsHc');
+    if (line) { line.hidden = false; line.textContent = msg; }
+    if (d.ok && !document.getElementById('view-settings').hidden) renderSettings();
   } else if (tag === 'hc-write') {
-    if (!d.ok) toast(`Santé Connect : ${d.error || 'refus'}${d.detail ? ' — ' + d.detail : ''}`);
+    if (!d.ok) {
+      hcLastOutcome = `Écriture refusée : ${d.error || 'refus'}${d.detail ? ' — ' + d.detail : ''}${d.where ? ' · ' + d.where : ''}`;
+      toast(`Santé Connect : ${d.error || 'refus'}${d.detail ? ' — ' + d.detail : ''}`);
+      const line = document.getElementById('settingsHc');
+      if (line) { line.hidden = false; line.textContent = hcLastOutcome; }
+    }
   } else if (tag === 'hc-sync-weight') {
     hcDone('weight', 'pesée', d);
   } else if (tag === 'hc-sync-sleep') {
@@ -2138,6 +2158,7 @@ async function renderSettings() {
         <button class="btn ghost" data-act="hc-perm">Autoriser</button>
         <button class="btn ghost" data-act="hc-sync">Synchroniser</button>
         <button class="btn ghost" data-act="hc-open">Ouvrir Santé Connect</button>
+        <button class="btn ghost" data-act="hc-test">Tester l’écriture</button>
       </div>
       <div class="kv"><span>Autorisations accordées</span><b>${hcGrantedLine}</b></div>
       <div class="kv"><span>Déclarées au système</span><b>${(hc.declared || []).length}</b></div>
@@ -2340,6 +2361,11 @@ async function renderSettings() {
         n.requestPermissions('hc-perm');
       }
       if (act === 'hc-sync') await syncHealthConnect();
+      if (act === 'hc-test') {
+        const n = hcNative();
+        if (!n || !n.selfTest) { toast('Test indisponible sur cette version.'); return; }
+        n.selfTest('hc-test');
+      }
       if (act === 'hc-open') {
         const n = hcNative();
         if (n) n.openSettings();

@@ -75,10 +75,15 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
         }
     }
 
+    /**
+     * Erreur détaillée : la classe, le message, et les premières lignes de pile.
+     * Un `require()` du SDK ne dit pas ce qui cloche ; la ligne, elle, le dit.
+     */
     private fun err(e: Throwable) = JSONObject()
         .put("ok", false)
         .put("error", e.javaClass.simpleName)
         .put("detail", e.message ?: "")
+        .put("where", e.stackTraceToString().lineSequence().take(5).joinToString(" · "))
         .toString()
 
     private fun granted(c: HealthConnectClient): Set<String> =
@@ -281,7 +286,11 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
         val end = runCatching { Instant.parse(n.getString("end")) }.getOrNull() ?: return null
         if (!end.isAfter(start)) return null
 
-        val stages = ArrayList<SleepSessionRecord.Stage>()
+        // Une nuit de plus de 36 h n'est pas une nuit : données aberrantes.
+        if (end.isAfter(start.plusSeconds(36 * 3600))) return null
+        if (end.toEpochMilli() - start.toEpochMilli() < 10 * 60 * 1000) return null
+
+        val rawStages = ArrayList<SleepSessionRecord.Stage>()
         val raw = n.optJSONArray("stages") ?: JSONArray()
         for (j in 0 until raw.length()) {
             val s = raw.getJSONObject(j)
@@ -293,9 +302,26 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
             val a = if (from.isBefore(start)) start else from
             val b = if (to.isAfter(end)) end else to
             if (!b.isAfter(a)) continue
-            stages.add(SleepSessionRecord.Stage(startTime = a, endTime = b, stage = type))
+            rawStages.add(SleepSessionRecord.Stage(startTime = a, endTime = b, stage = type))
         }
-        stages.sortBy { it.startTime }
+
+        /* Santé Connect refuse deux phases qui se chevauchent — et lève un
+           « failed requirement » sans dire laquelle. Les transitions de Sleep as
+           Android peuvent produire ce recouvrement : on recale chaque phase sur
+           la fin de la précédente, ce qui les rend contiguës et ordonnées. */
+        rawStages.sortBy { it.startTime }
+        val stages = ArrayList<SleepSessionRecord.Stage>()
+        var cursor = start
+        for (st in rawStages) {
+            val a = if (st.startTime.isBefore(cursor)) cursor else st.startTime
+            val b = if (st.endTime.isAfter(end)) end else st.endTime
+            if (!b.isAfter(a)) continue
+            // Une phase de quelques secondes n'apporte rien et peut heurter les
+            // exigences du magasin : on ne garde que la minute pleine.
+            if (b.toEpochMilli() - a.toEpochMilli() < 60_000L) continue
+            stages.add(SleepSessionRecord.Stage(startTime = a, endTime = b, stage = st.stage))
+            cursor = b
+        }
 
         return SleepSessionRecord(
             startTime = start,
@@ -326,7 +352,13 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
                 for (i in 0 until nights.length()) {
                     val n = nights.getJSONObject(i)
                     val id = n.optString("id", "#$i")
-                    val rec = buildSleep(n)
+                    val rec = try {
+                        buildSleep(n)
+                    } catch (e: Exception) {
+                        problems.put("$id : " + e.javaClass.simpleName + " — " + (e.message ?: "") +
+                            " [" + e.stackTraceToString().lineSequence().take(3).joinToString(" · ") + "]")
+                        continue
+                    }
                     if (rec == null) {
                         problems.put("$id : bornes incohérentes")
                         continue
@@ -404,7 +436,13 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
                 for (i in 0 until meals.length()) {
                     val m = meals.getJSONObject(i)
                     val id = m.optString("id", "#$i")
-                    val rec = buildMeal(m)
+                    val rec = try {
+                        buildMeal(m)
+                    } catch (e: Exception) {
+                        problems.put("$id : " + e.javaClass.simpleName + " — " + (e.message ?: "") +
+                            " [" + e.stackTraceToString().lineSequence().take(3).joinToString(" · ") + "]")
+                        continue
+                    }
                     if (rec == null) {
                         problems.put("$id : valeurs incomplètes")
                         continue
@@ -424,6 +462,56 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
             } catch (e: Exception) {
                 post(tag, err(e))
             }
+        }
+    }
+
+    /**
+     * Écrit puis efface un enregistrement neutre de 70 kg, à l'instant présent.
+     * Sert à isoler la couche fautive : si ce test échoue aussi, le refus vient
+     * du magasin ou des autorisations, pas des données de l'utilisateur.
+     */
+    @JavascriptInterface
+    fun selfTest(tag: String) {
+        io.execute {
+            val c = client()
+            if (c == null) {
+                post(tag, JSONObject().put("ok", false).put("error", "unavailable").toString())
+                return@execute
+            }
+            val report = JSONObject()
+            val id = "vital-selftest-" + System.currentTimeMillis()
+            val now = Instant.now()
+            var inserted = false
+            try {
+                val record = WeightRecord(
+                    time = now,
+                    zoneOffset = offset(now),
+                    weight = Mass.kilograms(70.0),
+                    metadata = Metadata.manualEntry(clientRecordId = id),
+                )
+                runBlocking { c.insertRecords(listOf(record)) }
+                inserted = true
+                report.put("insert", "ok")
+            } catch (e: Exception) {
+                report.put("insert", e.javaClass.simpleName + " — " + (e.message ?: "") +
+                    " [" + e.stackTraceToString().lineSequence().take(3).joinToString(" · ") + "]")
+            }
+            if (inserted) {
+                try {
+                    runBlocking {
+                        c.deleteRecords(
+                            recordType = WeightRecord::class,
+                            recordIdsList = emptyList(),
+                            clientRecordIdsList = listOf(id),
+                        )
+                    }
+                    report.put("delete", "ok")
+                } catch (e: Exception) {
+                    report.put("delete", e.javaClass.simpleName + " — " + (e.message ?: ""))
+                }
+            }
+            report.put("ok", inserted)
+            post(tag, report.toString())
         }
     }
 
