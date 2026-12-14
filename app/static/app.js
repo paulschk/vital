@@ -402,16 +402,36 @@ function tickFasting() {
     const target = protocol_hours * 3600 * 1000;
     const delta = Date.now() - startAt;
 
+    // Période d'alimentation : elle suit immédiatement l'objectif, sur 24 h.
+    const windowEnd = startAt + 24 * 3600000;
     if (delta < 0) {
       // départ programmé dans le futur : on compte à rebours
       $('#fastElapsed').textContent = fmtClock(-delta);
       $('#fastRemain').textContent = 'départ programmé';
+      $('#fastRemainLabel').textContent = 'restant';
       $('#fastState').textContent = 'programmé';
       setRing($('#fastRing'), 0);
       updatePhaseCursor(0, protocol_hours);
+    } else if (delta >= target && protocol_hours < 24 && Date.now() < windowEnd) {
+      // Objectif atteint : ce qui compte maintenant, c'est le temps qu'il reste
+      // pour manger — le même chiffre que dans la notification.
+      $('#fastElapsed').textContent = fmtClock(delta);
+      $('#fastRemain').textContent = fmtClock(windowEnd - Date.now());
+      $('#fastRemainLabel').textContent = 'repas';
+      $('#fastState').textContent = 'à manger';
+      setRing($('#fastRing'), 1);
+      updatePhaseCursor(delta / 3600000, protocol_hours);
+    } else if (delta >= target) {
+      $('#fastElapsed').textContent = fmtClock(delta);
+      $('#fastRemain').textContent = '—';
+      $('#fastRemainLabel').textContent = 'repas';
+      $('#fastState').textContent = protocol_hours >= 24 ? 'jeûne 24 h' : 'fenêtre close';
+      setRing($('#fastRing'), 1);
+      updatePhaseCursor(delta / 3600000, protocol_hours);
     } else {
       $('#fastElapsed').textContent = fmtClock(delta);
-      $('#fastRemain').textContent = delta < target ? fmtClock(target - delta) : 'objectif atteint';
+      $('#fastRemain').textContent = fmtClock(target - delta);
+      $('#fastRemainLabel').textContent = 'restant';
       $('#fastState').textContent = 'en cours';
       setRing($('#fastRing'), delta / target);
       updatePhaseCursor(delta / 3600000, protocol_hours);
@@ -443,7 +463,10 @@ function renderFeedWindow(current, protocolHours) {
   const endMs = new Date(current.started_at).getTime() + protocolHours * 3600000;
   const from = new Date(endMs);
   const to = new Date(endMs + remaining * 3600000);
-  el.textContent = `${hhmm(from)}${dayTag(from)} → ${hhmm(to)}${dayTag(to)} · ${remaining} h`;
+  const windowEndMs = new Date(current.started_at).getTime() + 24 * 3600000;
+  const left = windowEndMs - Date.now();
+  el.textContent = `${hhmm(from)}${dayTag(from)} → ${hhmm(to)}${dayTag(to)} · ${remaining} h`
+    + (Date.now() >= endMs && left > 0 ? ` · reste ${fmtClock(left)}` : '');
 }
 
 function toInputValue(d) {

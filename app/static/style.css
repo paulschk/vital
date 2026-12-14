@@ -420,8 +420,14 @@ html,body{overscroll-behavior:none}
 .hours-edit summary::-webkit-details-marker{display:none}
 .hours-edit summary::before{content:'✎ ';opacity:.75}
 .hours-edit[open] summary{margin-bottom:12px}
-.row.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.row.two .field{margin-bottom:0}
+/* Deux <input type="datetime-local"> ont chacun une largeur intrinsèque d'environ
+   260 px : sur un téléphone, deux colonnes dépassaient l'écran de 176 px. Une
+   colonne, min-width:0 pour laisser la grille rétrécir, et deux colonnes
+   seulement quand la place existe vraiment. */
+.row.two{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.row.two .field{margin-bottom:0;min-width:0}
+.row.two .input{min-width:0;width:100%}
+@media (min-width:560px){.row.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .row.two .field span{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
 
 /* ── poids sur l'accueil ── */
@@ -531,3 +537,8 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{width:0;hei
 .hero-note{flex-basis:100%;margin:2px 0 0;font-size:.78rem;color:var(--muted)}
 .hero-note b{color:var(--text);font-weight:650}
 .kv .input.num{width:104px;text-align:right;padding:7px 10px;font-variant-numeric:tabular-nums}
+
+/* La valeur de la fenêtre de repas peut s'allonger : elle ne doit jamais
+   pousser la carte hors de l'écran. */
+.feed-window{flex-wrap:wrap}
+.fw-value{min-width:0;overflow-wrap:anywhere}

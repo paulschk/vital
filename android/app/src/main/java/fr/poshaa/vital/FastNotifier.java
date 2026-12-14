@@ -111,13 +111,14 @@ public final class FastNotifier {
     }
 
     static Notification build(Context ctx, long startMs, double targetHours) {
-        double hours = Math.max(0, (System.currentTimeMillis() - startMs) / 3600000.0);
+        long now = System.currentTimeMillis();
+        double hours = Math.max(0, (now - startMs) / 3600000.0);
         String phase = phaseFor(hours);
         long endAt = startMs + (long) (targetHours * 3600000L);
-
-        Calendar cal = Calendar.getInstance();
-        cal.setTimeInMillis(endAt);
-        String endLabel = String.format("%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE));
+        // La période d'alimentation occupe le reste des 24 h : elle commence à
+        // l'objectif et se termine 24 h après le départ.
+        long windowEnd = startMs + 24L * 3600000L;
+        String endLabel = hhmm(endAt);
 
         ensureChannel(ctx);
 
@@ -136,8 +137,26 @@ public final class FastNotifier {
            la vue personnalisée ci-dessous, à la taille du titre. Le titre et le
            texte standards restent renseignés pour l'accessibilité, la montre et
            les affichages embarqués, qui ne savent pas lire une vue personnalisée. */
-        String title = phase + " — " + elapsedLabel(System.currentTimeMillis() - startMs);
-        String text = String.format("Objectif %s h · fin %s", trim(targetHours), endLabel);
+        /* Trois régimes, trois messages. Pendant le jeûne : l'objectif et l'heure de
+           fin. Une fois l'objectif atteint : le temps qu'il reste pour manger, qui
+           est alors la seule chose utile. Après la fenêtre : plus rien à attendre. */
+        String phaseText;
+        String text;
+        if (now < endAt) {
+            phaseText = phase;
+            text = String.format("Objectif %s h · fin %s", trim(targetHours), endLabel);
+        } else if (targetHours >= 24) {
+            phaseText = "Repas";
+            text = "Jeûne de 24 h : pas de fenêtre de repas";
+        } else if (now < windowEnd) {
+            phaseText = "Repas · " + shortSpan(windowEnd - now);
+            text = String.format("Fenêtre jusqu’à %s · %s h pour manger", hhmm(windowEnd), trim(24 - targetHours));
+        } else {
+            phaseText = "Fenêtre close";
+            text = "Période d’alimentation terminée";
+        }
+
+        String title = phaseText + " — " + elapsedLabel(now - startMs);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(ctx, CHANNEL)
                 : new Notification.Builder(ctx);
@@ -174,7 +193,7 @@ public final class FastNotifier {
         long monoBase = android.os.SystemClock.elapsedRealtime() - elapsedMs;
         android.widget.RemoteViews views =
                 new android.widget.RemoteViews(ctx.getPackageName(), R.layout.notif_fast);
-        views.setTextViewText(R.id.notif_phase, phase + " —");
+        views.setTextViewText(R.id.notif_phase, phaseText + " —");
         views.setChronometer(R.id.notif_timer, monoBase, "%s", true);
         views.setTextViewText(R.id.notif_line2, text);
         views.setOnClickPendingIntent(R.id.notif_root, pi);
@@ -224,6 +243,23 @@ public final class FastNotifier {
 
     static String trim(double v) {
         return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
+    }
+
+    /** Heure murale « 20:30 ». */
+    static String hhmm(long ms) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(ms);
+        return String.format("%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE));
+    }
+
+    /** Durée courte, pour une ligne de notification : « 45 min », « 4 h 10 ». */
+    static String shortSpan(long ms) {
+        long mins = Math.max(0L, ms) / 60000L;
+        long h = mins / 60;
+        long m = mins % 60;
+        if (h == 0) return m + " min";
+        if (m == 0) return h + " h";
+        return String.format("%d h %02d", h, m);
     }
 
     /** Temps écoulé, lisible d'un coup d'œil : « 37 min », « 16 h 42 », « 1 j 4 h ». */
