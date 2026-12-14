@@ -21,8 +21,8 @@ self.addEventListener('notificationclick', (event) => {
     }),
   );
 });
-const CACHE = 'vital-v38';
-const ASSET_V = '38';
+const CACHE = 'vital-v39';
+const ASSET_V = '39';
 const SHELL = ['/', '/index.html', `/style.css?v=${ASSET_V}`, `/app.js?v=${ASSET_V}`,
                '/manifest.webmanifest', '/icon.svg'];
 

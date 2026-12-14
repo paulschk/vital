@@ -554,6 +554,39 @@ const MEAL_ORDER = ['breakfast', 'lunch', 'dinner', 'snack'];
       de santé, elle n'a rien à faire dans un export. ── */
 const MEALS_KEY = 'vital.meals';
 
+/* ── objectifs calorique et protéique, réglés dans les Réglages.
+      Préférence d'affichage : gardée sur l'appareil, hors export. ── */
+const GOAL_KEY = 'vital.goals';
+const GOAL_DEFAULT_KCAL = 2000;
+
+function goals() {
+  let g = null;
+  try { g = JSON.parse(localStorage.getItem(GOAL_KEY) || 'null'); } catch (e) { g = null; }
+  const rawK = g ? Number(g.kcal) : NaN;
+  const kcal = rawK >= 500 && rawK <= 9000 ? Math.round(rawK) : GOAL_DEFAULT_KCAL;
+  const rawP = g ? Number(g.protein) : NaN;
+  const protein = rawP >= 20 && rawP <= 500 ? Math.round(rawP) : 0;
+  return {
+    kcal,
+    protein,
+    // Sans objectif de protéines explicite, on affiche une répartition de
+    // référence (25 / 45 / 30 %) plutôt qu'un chiffre sans origine.
+    autoProtein: !protein,
+    proteinTarget: protein || Math.round((kcal * 0.25) / 4),
+    carbTarget: Math.round((kcal * 0.45) / 4),
+    fatTarget: Math.round((kcal * 0.3) / 9),
+  };
+}
+
+function setGoals(kcal, protein) {
+  const k = Number(kcal);
+  if (!(k >= 500 && k <= 9000)) { toast('Objectif entre 500 et 9 000 kcal.'); return false; }
+  const p = Number(protein) || 0;
+  if (p && !(p >= 20 && p <= 500)) { toast('Protéines : entre 20 et 500 g, ou vide.'); return false; }
+  localStorage.setItem(GOAL_KEY, JSON.stringify({ kcal: Math.round(k), protein: Math.round(p) }));
+  return true;
+}
+
 function enabledMeals() {
   let prefs = null;
   try { prefs = JSON.parse(localStorage.getItem(MEALS_KEY) || 'null'); } catch (e) { prefs = null; }
@@ -778,11 +811,22 @@ async function loadFood() {
     showFoodTab(state.foodTab || 'meals');
     $('#dayNext').disabled = state.day >= today;
 
+    const g = goals();
     $('#kcalTotal').textContent = Math.round(t.kcal);
-    setRing($('#kcalRing'), t.kcal / 2000);
-    $('#macroP').textContent = `${Math.round(t.protein)} g`;
-    $('#macroC').textContent = `${Math.round(t.carbs)} g`;
-    $('#macroF').textContent = `${Math.round(t.fat)} g`;
+    setRing($('#kcalRing'), t.kcal / g.kcal);
+    // Au-delà de l'objectif, l'anneau change de couleur : la progression seule
+    // ne dit pas qu'on a dépassé, une fois le cercle complet.
+    $('#kcalRing').style.stroke = t.kcal > g.kcal ? '#f87171' : '';
+    $('#macroP').textContent = `${Math.round(t.protein)} / ${g.proteinTarget} g`;
+    $('#macroC').textContent = `${Math.round(t.carbs)} / ${g.carbTarget} g`;
+    $('#macroF').textContent = `${Math.round(t.fat)} / ${g.fatTarget} g`;
+    const note = $('#kcalNote');
+    if (note) {
+      const left = Math.round(g.kcal - t.kcal);
+      note.innerHTML = left >= 0
+        ? `Reste <b>${left} kcal</b> sur ${g.kcal} kcal.`
+        : `Objectif dépassé de <b>${Math.abs(left)} kcal</b> (${g.kcal}).`;
+    }
 
     renderMeals(day.entries);
     renderMealChips();
@@ -1222,11 +1266,14 @@ async function loadHome() {
     }
 
     // repas
+    const hg = goals();
     $('#homeKcal').textContent = String(Math.round(day.totals.kcal));
     $('#homeKcalSub').textContent =
-      `kcal · P ${Math.round(day.totals.protein)} · G ${Math.round(day.totals.carbs)} · L ${Math.round(day.totals.fat)}`;
+      `sur ${hg.kcal} kcal · P ${Math.round(day.totals.protein)} · G ${Math.round(day.totals.carbs)} · L ${Math.round(day.totals.fat)}`;
     $('#homeMacros').innerHTML = miniBars([
-      ['P', day.totals.protein, 150], ['G', day.totals.carbs, 250], ['L', day.totals.fat, 90],
+      ['P', day.totals.protein, hg.proteinTarget],
+      ['G', day.totals.carbs, hg.carbTarget],
+      ['L', day.totals.fat, hg.fatTarget],
     ]);
 
     // sommeil
@@ -1578,6 +1625,7 @@ async function renderSettings() {
   if (!fasting || !fasting.protocols) {
     try { fasting = await api('/api/fasting'); state.fasting = fasting; } catch (e) { fasting = null; }
   }
+  const g0 = goals();
   const ph = fasting ? fasting.protocol_hours : null;
   const windowText = ph === null
     ? '—'
@@ -1605,6 +1653,23 @@ async function renderSettings() {
             <span class="t-track"><span class="t-knob"></span></span>
           </label>`).join('')}
       </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Objectif</h2>
+        <span class="badge" id="settingsGoalBadge">${g0.kcal} kcal</span></div>
+      <p class="hint">Sert de référence à l’anneau du jour et aux barres de l’accueil.
+        Sans objectif de protéines, la répartition de référence est
+        ${g0.proteinTarget} g de protéines, ${g0.carbTarget} g de glucides,
+        ${g0.fatTarget} g de lipides.</p>
+      <div class="kv"><span>Calories</span>
+        <input class="input num" id="goalKcal" type="number" inputmode="numeric"
+               min="500" max="9000" step="50" value="${g0.kcal}"/></div>
+      <div class="kv"><span>Protéines (g)</span>
+        <input class="input num" id="goalProtein" type="number" inputmode="numeric"
+               min="20" max="500" step="5" placeholder="auto" value="${g0.protein || ''}"/></div>
+      <div class="links"><button class="btn" data-act="save-goal">Enregistrer</button></div>
+      <p class="hint" id="settingsGoalOut" hidden></p>
     </div>
 
     <p class="group-title">Jeûne</p>
@@ -1681,6 +1746,23 @@ async function renderSettings() {
       </div>
     `);
   }
+
+  // ── Alimentation : objectif calorique ──
+  const saveGoal = $('#settingsBody [data-act="save-goal"]');
+  if (saveGoal) saveGoal.addEventListener('click', () => {
+    if (!setGoals($('#goalKcal').value, $('#goalProtein').value)) return;
+    const g2 = goals();
+    $('#settingsGoalBadge').textContent = `${g2.kcal} kcal`;
+    const out = $('#settingsGoalOut');
+    if (out) {
+      out.hidden = false;
+      out.textContent = `Enregistré : ${g2.kcal} kcal`
+        + (g2.protein ? ` · ${g2.protein} g de protéines` : ` · protéines ${g2.proteinTarget} g (répartition de référence)`);
+    }
+    loadHome();
+    loadFood();
+    toast('Objectif enregistré.');
+  });
 
   // ── Alimentation : repas suivis ──
   $$('#settingsBody [data-meal-toggle]').forEach((inp) => inp.addEventListener('change', () => {

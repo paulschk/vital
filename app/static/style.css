@@ -525,3 +525,9 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{width:0;hei
 .toggle input:checked + .t-track{background:rgba(59,130,246,.55)}
 .toggle input:checked + .t-track .t-knob{transform:translateX(19px);background:#fff}
 .toggle input:focus-visible + .t-track{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ── objectif : note sous l'anneau et champs des réglages ── */
+.hero-card{flex-wrap:wrap}
+.hero-note{flex-basis:100%;margin:2px 0 0;font-size:.78rem;color:var(--muted)}
+.hero-note b{color:var(--text);font-weight:650}
+.kv .input.num{width:104px;text-align:right;padding:7px 10px;font-variant-numeric:tabular-nums}
