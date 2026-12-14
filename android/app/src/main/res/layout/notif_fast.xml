@@ -14,14 +14,17 @@
 
   Types de vues autorisés par le système pour une notification : LinearLayout,
   FrameLayout, TextView, Chronometer, ImageView, ProgressBar, Button.
+
+  Pas de marge horizontale : le système place déjà la vue dans la colonne de
+  contenu (mesuré à 81 dp du bord, comme le texte des autres notifications). Un
+  paddingStart ajouté ici décalait le texte à 96 dp, donc plus à droite que
+  partout ailleurs.
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/notif_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingStart="16dp"
-    android:paddingEnd="16dp"
     android:paddingTop="9dp"
     android:paddingBottom="11dp"
     android:background="#111827">

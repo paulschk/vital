@@ -19,8 +19,8 @@ android {
         applicationId "fr.poshaa.vital"
         minSdk 24
         targetSdk 36
-        versionCode 21900
-        versionName "2.19.0"
+        versionCode 22000
+        versionName "2.20.0"
     }
 
     buildTypes {

@@ -560,6 +560,50 @@ function defaultMeal() {
   return 'snack';
 }
 
+/** Bande des jours : défilement horizontal, un appui suffit pour changer. */
+function renderDayStrip() {
+  const box = $('#dayStrip');
+  if (!box) return;
+  const today = localDay();
+  const days = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - i);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    days.push({ key, label: i === 0 ? 'auj.' : d.toLocaleDateString('fr-FR', { weekday: 'short' }), num: d.getDate() });
+  }
+  if (!days.some((x) => x.key === state.day)) {
+    const d = new Date(`${state.day}T12:00:00`);
+    days.unshift({ key: state.day, label: d.toLocaleDateString('fr-FR', { weekday: 'short' }), num: d.getDate() });
+  }
+  box.innerHTML = days.map((x) => `
+    <button class="day-chip${x.key === state.day ? ' active' : ''}" data-day="${esc(x.key)}" type="button">
+      <span class="dc-label">${esc(x.label)}</span><span class="dc-num">${x.num}</span>
+    </button>`).join('');
+  $$('#dayStrip .day-chip').forEach((b) => b.addEventListener('click', () => setDay(b.dataset.day)));
+  const act = box.querySelector('.day-chip.active');
+  if (act) act.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+
+function setDay(key) {
+  if (!key || key > localDay()) return;
+  state.day = key;
+  loadFood();
+}
+
+/** Trois onglets : ajouter / repas enregistrés / habitudes. */
+function showFoodTab(tab) {
+  state.foodTab = tab;
+  $$('#foodTabs .subtab').forEach((b) => b.classList.toggle('is-on', b.dataset.tab === tab));
+  ['add', 'meals', 'habits'].forEach((t) => {
+    const el = $('#foodTab-' + t);
+    if (el) el.hidden = t !== tab;
+  });
+}
+
+$$('#foodTabs .subtab').forEach((b) => b.addEventListener('click', () => showFoodTab(b.dataset.tab)));
+
 function shiftDay(n) {
   const d = new Date(`${state.day}T12:00:00`);
   d.setDate(d.getDate() + n);
@@ -729,11 +773,9 @@ async function loadFood() {
     const day = await api(`/api/log?day=${state.day}`);
     state.today = day;
     const t = day.totals;
-    const d = new Date(`${state.day}T12:00:00`);
     const today = localDay();
-    $('#foodSub').textContent = state.day === today
-      ? 'Aujourd’hui'
-      : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    renderDayStrip();
+    showFoodTab(state.foodTab || 'add');
     $('#dayNext').disabled = state.day >= today;
 
     $('#kcalTotal').textContent = Math.round(t.kcal);
@@ -778,6 +820,26 @@ function renderMeals(entries) {
         ${body}
       </section>`;
   }).join('');
+
+  // Faire défiler le carrousel change le repas de destination : une seule
+  // sélection, deux façons d'y arriver.
+  const rail = $('#mealCards');
+  if (rail && !rail.dataset.wired) {
+    rail.dataset.wired = '1';
+    rail.addEventListener('scroll', () => {
+      clearTimeout(rail._t);
+      rail._t = setTimeout(() => {
+        const idx = Math.round(rail.scrollLeft / Math.max(1, rail.clientWidth));
+        const m = MEAL_ORDER[idx];
+        if (m && m !== state.meal) {
+          state.meal = m;
+          renderMealChips();
+          $$('#mealCards .meal').forEach((sec, i) => sec.classList.toggle('active', i === idx));
+        }
+      }, 120);
+    }, { passive: true });
+  }
+  if (rail) rail.scrollTo({ left: MEAL_ORDER.indexOf(state.meal) * rail.clientWidth, behavior: 'auto' });
 
   $$('#mealCards .li-del').forEach((b) => b.addEventListener('click', async () => {
     await api(`/api/log/${b.dataset.id}`, { method: 'DELETE' });
@@ -850,6 +912,10 @@ function renderMealChips() {
     state.meal = c.dataset.mealChip;
     renderMealChips();
     renderMeals(state.today?.entries || []);
+    // La pastille amène le carrousel sur le repas choisi.
+    const rail = $('#mealCards');
+    const idx = MEAL_ORDER.indexOf(state.meal);
+    if (rail && idx >= 0) rail.scrollTo({ left: idx * rail.clientWidth, behavior: 'smooth' });
     $('#mealHint').textContent = `Les ajouts vont au ${MEAL_INFO[state.meal].label.toLowerCase()}.`;
   }));
   $('#mealHint').textContent = `Les ajouts vont au ${MEAL_INFO[state.meal].label.toLowerCase()}.`;

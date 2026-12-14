@@ -470,3 +470,39 @@ html,body{overscroll-behavior:none}
 
 /* ── nuit ouverte : la carte de détail d'origine, repliée dans le volet ── */
 .night-card{margin-bottom:0;padding:14px 16px}
+
+/* ── barre de défilement : masquée, comme dans une application native ── */
+html,body{scrollbar-width:none;-ms-overflow-style:none}
+html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{width:0;height:0;display:none}
+
+/* ── vue repas : bande de jours ── */
+.daybar{display:flex;align-items:center;gap:6px;margin:2px 0 12px}
+.daybar .nav{flex:0 0 auto}
+.day-strip{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;flex:1;padding:2px 0;scrollbar-width:none}
+.day-strip::-webkit-scrollbar{display:none}
+.day-chip{flex:0 0 auto;scroll-snap-align:center;display:flex;flex-direction:column;align-items:center;gap:0;
+  min-width:52px;padding:5px 10px;border-radius:13px;border:1px solid var(--border-soft);
+  background:rgba(255,255,255,.03);color:var(--muted);font:inherit;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;transition:border-color .18s,background .18s}
+.day-chip .dc-label{font-size:.64rem;text-transform:capitalize;letter-spacing:.02em}
+.day-chip .dc-num{font-size:.98rem;font-weight:650;color:var(--text);font-variant-numeric:tabular-nums}
+.day-chip.active{border-color:var(--accent);background:rgba(59,130,246,.16)}
+.day-chip.active .dc-label,.day-chip.active .dc-num{color:#fff}
+
+/* ── vue repas : carrousel des repas du jour ── */
+.meal-rail{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;
+  padding:2px 0 8px;margin-bottom:10px;scrollbar-width:none}
+.meal-rail::-webkit-scrollbar{display:none}
+.meal-rail .meal{flex:0 0 100%;scroll-snap-align:start;margin-bottom:0}
+.meal-rail .meal.active{border-color:rgba(59,130,246,.5)}
+.meal-chips{margin-bottom:8px}
+
+/* ── vue repas : trois onglets ── */
+.subtabs{display:flex;gap:6px;margin:2px 0 12px}
+.subtab{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;
+  padding:9px 6px;border-radius:12px;border:1px solid var(--border-soft);
+  background:transparent;color:var(--muted);font:inherit;font-size:.82rem;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;transition:background .18s,border-color .18s,color .18s}
+.subtab .badge{font-size:.68rem;padding:1px 7px}
+.subtab.is-on{background:var(--surface);border-color:var(--accent);color:#fff}
+.subview{animation:viewIn .22s cubic-bezier(.22,1,.36,1)}

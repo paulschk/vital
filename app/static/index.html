@@ -7,7 +7,7 @@
 <meta name="description" content="Vital — jeûne intermittent, nutrition et sommeil, auto-hébergé."/>
 <title>Vital</title>
 <link rel="manifest" href="manifest.webmanifest"/>
-<link rel="stylesheet" href="style.css?v=33"/>
+<link rel="stylesheet" href="style.css?v=34"/>
 <link rel="icon" href="icon.svg" type="image/svg+xml"/>
 </head>
 <body>
@@ -188,47 +188,7 @@
 
   <!-- ───────── REPAS ───────── -->
   <section class="view" id="view-food" hidden>
-    <div class="daybar">
-      <button class="btn ghost nav" id="dayPrev" aria-label="Jour précédent">‹</button>
-      <span class="daybar-label" id="foodSub">—</span>
-      <button class="btn ghost nav" id="dayNext" aria-label="Jour suivant">›</button>
-    </div>
-
-    <div class="entry-bar">
-      <div class="searchbox">
-        <input class="input" id="foodQuery" placeholder="Rechercher un aliment, une marque…"
-               autocomplete="off" enterkeyhint="search" />
-        <button class="btn ghost" id="scanBtn" title="Scanner un code-barres">Scan</button>
-      </div>
-      <div class="meal-chips" id="mealChips"></div>
-      <p class="hint" id="mealHint">Choisis un repas, puis ajoute en un appui.</p>
-    </div>
-    <ul class="list results" id="searchResults"></ul>
-    <input id="barcodeInput" type="hidden" />
-    <video id="scanVideo" class="scan-video" playsinline muted hidden></video>
-
-    <div class="card" id="frequentCard">
-      <div class="card-head"><h2>Mes habitudes</h2></div>
-      <div class="chips wrap" id="frequentChips">
-        <span class="hint">Tes aliments fréquents apparaîtront ici.</span>
-      </div>
-    </div>
-
-    <div class="card" id="mealsCard">
-      <div class="card-head"><h2>Mes repas</h2><span class="badge" id="mealsBadge">—</span></div>
-      <ul class="list" id="mealList"><li class="empty">Aucun repas enregistré</li></ul>
-      <div class="links" id="mealSaveRow">
-        <button class="btn ghost" id="saveMealBtn">Enregistrer ce repas</button>
-      </div>
-      <div class="links" id="mealSaveForm" hidden>
-        <input class="input" id="mealName" placeholder="Nom du repas" maxlength="60" autocomplete="off"/>
-        <button class="btn" id="mealSaveOk">Enregistrer</button>
-        <button class="btn ghost" id="mealSaveCancel">Annuler</button>
-      </div>
-      <p class="hint" id="mealSaveHint">Enregistre le repas sélectionné pour le retrouver en un appui.</p>
-    </div>
-    <p class="hint" id="scanHint" hidden></p>
-
+    <!-- 1. l'essentiel d'abord : les calories du jour -->
     <div class="card hero-card">
       <div class="ring-wrap">
         <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
@@ -247,7 +207,63 @@
       </div>
     </div>
 
-    <div id="mealCards"></div>
+    <!-- 2. les jours : bande à défilement horizontal -->
+    <div class="daybar">
+      <button class="btn ghost nav" id="dayPrev" aria-label="Jour précédent">‹</button>
+      <div class="day-strip" id="dayStrip"></div>
+      <button class="btn ghost nav" id="dayNext" aria-label="Jour suivant">›</button>
+    </div>
+
+    <!-- 3. les repas du jour : carrousel horizontal, un repas par écran -->
+    <div class="meal-chips" id="mealChips"></div>
+    <div class="meal-rail" id="mealCards"></div>
+
+    <!-- 4. le reste, derrière trois onglets pour ne plus tout empiler -->
+    <div class="subtabs" id="foodTabs" role="tablist">
+      <button class="subtab is-on" data-tab="add" type="button" role="tab">Ajouter</button>
+      <button class="subtab" data-tab="meals" type="button" role="tab">Mes repas <span class="badge" id="mealsBadge">—</span></button>
+      <button class="subtab" data-tab="habits" type="button" role="tab">Habitudes</button>
+    </div>
+
+    <div class="subview" id="foodTab-add">
+      <div class="card">
+        <div class="searchbox">
+          <input class="input" id="foodQuery" placeholder="Rechercher un aliment, une marque…"
+                 autocomplete="off" enterkeyhint="search" />
+          <button class="btn ghost" id="scanBtn" title="Scanner un code-barres">Scan</button>
+        </div>
+        <p class="hint" id="mealHint">Choisis un repas, puis ajoute en un appui.</p>
+      </div>
+      <ul class="list results" id="searchResults"></ul>
+      <input id="barcodeInput" type="hidden" />
+      <video id="scanVideo" class="scan-video" playsinline muted hidden></video>
+      <p class="hint" id="scanHint" hidden></p>
+    </div>
+
+    <div class="subview" id="foodTab-meals" hidden>
+      <div class="card" id="mealsCard">
+        <div class="card-head"><h2>Mes repas</h2><span class="hint">réutilisables en un appui</span></div>
+        <ul class="list" id="mealList"><li class="empty">Aucun repas enregistré</li></ul>
+        <div class="links" id="mealSaveRow">
+          <button class="btn ghost" id="saveMealBtn">Enregistrer ce repas</button>
+        </div>
+        <div class="links" id="mealSaveForm" hidden>
+          <input class="input" id="mealName" placeholder="Nom du repas" maxlength="60" autocomplete="off"/>
+          <button class="btn" id="mealSaveOk">Enregistrer</button>
+          <button class="btn ghost" id="mealSaveCancel">Annuler</button>
+        </div>
+        <p class="hint" id="mealSaveHint">Enregistre le repas sélectionné pour le retrouver en un appui.</p>
+      </div>
+    </div>
+
+    <div class="subview" id="foodTab-habits" hidden>
+      <div class="card" id="frequentCard">
+        <div class="card-head"><h2>Mes habitudes</h2><span class="hint">ce que tu manges le plus</span></div>
+        <div class="chips wrap" id="frequentChips">
+          <span class="hint">Tes aliments fréquents apparaîtront ici.</span>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- ───────── SOMMEIL ───────── -->
@@ -359,6 +375,6 @@
 
 <script src="seed-foods.js"></script>
 <script src="local.js"></script>
-<script src="app.js?v=33"></script>
+<script src="app.js?v=34"></script>
 </body>
 </html>
