@@ -1669,6 +1669,8 @@ function hcWriteWeight(kg, isoTime) {
 /* Rapport de synchronisation : on compte les écritures en vol et on annonce le
    résultat une fois, jamais une notification par appel. */
 let hcReport = null;
+/** Dernier retour du système sur les autorisations, affiché dans la carte. */
+let hcLastOutcome = null;
 function hcOpenReport(pending) { hcReport = { pending, parts: [], errors: [] }; }
 function hcDone(kind, label, data) {
   if (!hcReport) return;
@@ -1687,9 +1689,24 @@ window.VitalHealthCB = (tag, payload) => {
   try { d = JSON.parse(payload); } catch (e) { d = { ok: false, error: 'illisible' }; }
 
   if (tag === 'hc-perm') {
-    toast(d.canRead || d.canWrite ? 'Santé Connect autorisé.' : 'Autorisations non accordées.');
-    if (hcPref(HC_READ_KEY)) readActivity(7);
-    if (!document.getElementById('view-settings').hidden) renderSettings();
+    const granted = (d.granted || []).length;
+    const asked = (d.requested || []).length;
+    const ok = !!(d.canRead || d.canWrite);
+    // Un refus, un écran refermé et une panne du pont ne doivent pas se
+    // ressembler : on dit lequel des trois.
+    const msg = d.error
+      ? `Échec du système : ${d.error}${d.detail ? ' — ' + d.detail : ''}`
+      : ok
+        ? `Autorisé : ${granted} autorisation(s) sur ${asked}.`
+        : `Le système n’a accordé aucune autorisation (${granted} sur ${asked}, retour « ${d.reason || '?'} »).`;
+    hcLastOutcome = msg + ((d.granted || []).length ? ` · ${d.granted.join(', ')}` : '');
+    toast(msg);
+    const line = document.getElementById('settingsHc');
+    if (line) { line.hidden = false; line.textContent = hcLastOutcome; }
+    if (ok) {
+      if (hcPref(HC_READ_KEY)) readActivity(7);
+      if (!document.getElementById('view-settings').hidden) renderSettings();
+    }
   } else if (tag === 'hc-read') {
     localStorage.setItem(HC_ACTIVITY_KEY, JSON.stringify(d));
     loadFood();
@@ -1903,7 +1920,7 @@ async function renderSettings() {
       </div>
       <div class="kv"><span>Autorisations accordées</span><b>${hcGrantedLine}</b></div>
       <div class="kv"><span>Activité lue</span><b>${esc(hcActLine)}</b></div>
-      <p class="hint" id="settingsHc" hidden></p>
+      <p class="hint" id="settingsHc" ${hcLastOutcome ? '' : 'hidden'}>${esc(hcLastOutcome || '')}</p>
     </div>
     ` : ''}
 

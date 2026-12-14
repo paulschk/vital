@@ -111,27 +111,54 @@ class HealthBridge(private val act: MainActivity, private val web: WebView) {
     @JavascriptInterface
     fun requestPermissions(tag: String) {
         pendingPermTag = tag
-        act.requestHealthPermissions(allPermissions().toTypedArray())
+        try {
+            act.requestHealthPermissions(allPermissions().toTypedArray())
+        } catch (e: Throwable) {
+            pendingPermTag = null
+            post(tag, JSONObject()
+                .put("ok", false)
+                .put("error", e.javaClass.simpleName)
+                .put("detail", e.message ?: "")
+                .put("requested", JSONArray(allPermissions().toList()))
+                .toString())
+        }
     }
 
-    /** Appelé par l'activité quand l'écran d'autorisation revient. */
-    fun deliverPermissions(grantedSet: Set<String>) {
+    /**
+     * Appelé par l'activité quand l'écran d'autorisation revient. On rapporte
+     * ce que le système a réellement rendu : sans cela, un refus et une panne
+     * se ressemblent, et l'écran ne peut pas le dire.
+     */
+    fun deliverPermissions(grantedSet: Set<String>, reason: String) {
         val tag = pendingPermTag ?: return
         pendingPermTag = null
-        val c = client()
-        val g = if (c != null) granted(c) else grantedSet
-        post(tag, JSONObject()
-            .put("ok", true)
-            .put("granted", JSONArray(g.toList()))
-            .put("canRead", g.containsAll(readPerms))
-            .put("canWrite", g.containsAll(writePerms))
-            .toString())
+        io.execute {
+            val c = client()
+            var live = if (c != null) granted(c) else grantedSet
+            // Le système peut rendre la main avant que le magasin ne publie les
+            // autorisations : une seconde lecture, courte et unique.
+            if (live.isEmpty() && c != null) {
+                Thread.sleep(500)
+                live = granted(c)
+            }
+            val effective = if (live.isNotEmpty()) live else grantedSet
+            post(tag, JSONObject()
+                .put("ok", effective.isNotEmpty())
+                .put("reason", reason)
+                .put("viaContract", grantedSet.size)
+                .put("granted", JSONArray(effective.toList()))
+                .put("requested", JSONArray(allPermissions().toList()))
+                .put("canRead", effective.containsAll(readPerms))
+                .put("canWrite", effective.containsAll(writePerms))
+                .toString())
+        }
     }
 
     @JavascriptInterface
     fun openSettings() {
         try {
-            act.startActivity(HealthConnectClient.getHealthConnectManageDataIntent(act))
+            val intent = HealthConnectClient.getHealthConnectManageDataIntent(act)
+            act.runOnUiThread { act.startActivity(intent) }
         } catch (e: Exception) {
             // L'écran système n'existe pas : rien à ouvrir, la page reste lisible.
         }

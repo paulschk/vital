@@ -1,6 +1,5 @@
 package fr.poshaa.vital;
 
-import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -18,6 +17,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.activity.ComponentActivity;
+import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContract;
 import androidx.health.connect.client.PermissionController;
 import androidx.webkit.WebViewAssetLoader;
@@ -34,7 +35,7 @@ import android.content.pm.PackageManager;
 
 import org.json.JSONObject;
 
-public class MainActivity extends Activity {
+public class MainActivity extends ComponentActivity {
 
     public static final String CHANNEL_FAST = "vital_fast";
     public static final String PREFS = "vital";
@@ -59,6 +60,12 @@ public class MainActivity extends Activity {
      * on pilote donc le contrat à la main avec `startActivityForResult`.
      */
     private ActivityResultContract<Set<String>, Set<String>> healthPermContract;
+    /**
+     * Écran d'autorisation Santé Connect, enregistré dans le registre de
+     * l'activité : le résultat survit aux recréations, ce dont
+     * `startActivityForResult` ne s'assure pas avec `launchMode=singleTask`.
+     */
+    private ActivityResultLauncher<Set<String>> healthPermLauncher;
     private static final int REQ_HEALTH = 8801;
 
     @Override
@@ -154,9 +161,16 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(health, "VitalHealth");
         try {
             healthPermContract = PermissionController.createRequestPermissionResultContract();
+            healthPermLauncher = registerForActivityResult(healthPermContract,
+                granted -> {
+                    if (health == null) return;
+                    health.deliverPermissions(granted == null ? Collections.emptySet() : granted, "registre");
+                });
         } catch (Throwable t) {
-            // Module absent sur cet appareil : le pont dira "indisponible".
+            // Module absent, ou registre indisponible : on retombe sur le
+            // lancement manuel, et le pont rapportera l'échec s'il le faut.
             healthPermContract = null;
+            healthPermLauncher = null;
         }
 
         FrameLayout root = new FrameLayout(this);
@@ -413,16 +427,22 @@ public class MainActivity extends Activity {
 
     /** Ouvre l'écran d'autorisation Santé Connect. */
     public void requestHealthPermissions(String[] permissions) {
-        if (healthPermContract == null) {
-            if (health != null) health.deliverPermissions(Collections.emptySet());
+        Set<String> wanted = new HashSet<>(Arrays.asList(permissions));
+        if (healthPermLauncher != null) {
+            // Les méthodes du pont JavaScript s'exécutent sur un fil de fond :
+            // ouvrir un écran doit se faire sur le fil d'interface.
+            runOnUiThread(() -> healthPermLauncher.launch(wanted));
             return;
         }
-        Set<String> wanted = new HashSet<>(Arrays.asList(permissions));
+        // Repli : lancement manuel du même contrat.
+        if (healthPermContract == null) {
+            if (health != null) health.deliverPermissions(Collections.emptySet(), "pas d'ecran");
+            return;
+        }
         try {
             startActivityForResult(healthPermContract.createIntent(this, wanted), REQ_HEALTH);
         } catch (Exception e) {
-            // Aucun écran Santé Connect sur cet appareil.
-            if (health != null) health.deliverPermissions(Collections.emptySet());
+            if (health != null) health.deliverPermissions(Collections.emptySet(), "lancement: " + e.getClass().getSimpleName());
         }
     }
 
@@ -431,7 +451,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_HEALTH && healthPermContract != null && health != null) {
             Set<String> granted = healthPermContract.parseResult(resultCode, data);
-            health.deliverPermissions(granted == null ? Collections.emptySet() : granted);
+            health.deliverPermissions(granted == null ? Collections.emptySet() : granted, "manuel");
         }
     }
 
