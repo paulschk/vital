@@ -402,6 +402,15 @@ function tickFasting() {
     const target = protocol_hours * 3600 * 1000;
     const delta = Date.now() - startAt;
 
+    // Objectif franchi pendant que l'app est ouverte (ou à la réouverture).
+    if (delta >= target) {
+      const id = current.id || current.started_at;
+      if (!congratsSeen(id)) {
+        markCongrats(id);
+        celebrate(new Date(startAt), new Date(startAt + delta), protocol_hours);
+      }
+    }
+
     // Période d'alimentation : elle suit immédiatement l'objectif, sur 24 h.
     const windowEnd = startAt + 24 * 3600000;
     if (delta < 0) {
@@ -474,31 +483,90 @@ function toInputValue(d) {
   return `${isoDay(d)}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/* ── carte Horaires : départ et fin, dans les deux sens ── */
+/* ── carte Horaires : départ libre, fin à l'heure choisie ── */
+/* hm() existe plus haut et accepte une date comme une chaîne ISO. */
+
+/* L'heure de fin est une heure du jour, pas une date : le jour se déduit du
+   départ. Une fin antérieure ou égale au départ appartient au lendemain. */
+function resolveEndDate(startDate, value) {
+  if (!value || !startDate) return null;
+  const [h, m] = String(value).split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  const d = new Date(startDate);
+  d.setHours(h, m, 0, 0);
+  if (d <= startDate) d.setDate(d.getDate() + 1);
+  return d;
+}
+
+function fastRef() {
+  const fast = state.fasting || {};
+  return {
+    cur: fast.current || null,
+    ref: fast.current || (fast.history || []).find((x) => x.ended_at) || null,
+    goal: fast.protocol_hours || 16,
+  };
+}
+
+/* Fin proposée : celle du jeûne s'il est terminé, sinon le moment de l'objectif. */
+function defaultEndTime(ref, cur) {
+  if (!ref) return '';
+  if (ref.ended_at) return hm(new Date(ref.ended_at));
+  const start = new Date(ref.started_at);
+  const goalAt = new Date(start.getTime() + (ref.protocol_hours || 0) * 3600000);
+  const now = new Date();
+  return hm(goalAt > now ? now : goalAt);
+}
+
+/* Aperçu vivant : la durée se lit avant d'enregistrer, et l'objectif est dit. */
+function updateEndPreview() {
+  const el = $('#endPreview');
+  if (!el) return;
+  const { ref, goal } = fastRef();
+  const field = $('#hoursEndTime');
+  const val = el && $('#hoursEndTime') ? $('#hoursEndTime').value : '';
+  if (!ref || !val) {
+    el.textContent = 'Choisis une heure de fin pour voir la durée.';
+    return;
+  }
+  const start = new Date(ref.started_at);
+  const end = resolveEndDate(start, val);
+  if (!end) { el.textContent = 'Heure de fin invalide.'; return; }
+  const target = Number(ref.protocol_hours || goal) || 16;
+  /* Comparaison à la minute : un départ à 19:49:35 et une fin posée à 11:49:00
+     font 15,99 h — arrondir évite de lire « manqué de 1 min » sur un objectif tenu. */
+  const minutes = Math.round((end - start) / 60000);
+  const diff = minutes - target * 60;
+  const hours = minutes / 60;
+  const verdict = diff >= 0
+    ? `<span class="ok">objectif ${target} h atteint</span>`
+    : `<span class="off">objectif manqué de ${-diff} min</span>`;
+  const future = end.getTime() - Date.now() > 120000 ? ' · <span class="off">dans le futur</span>' : '';
+  el.innerHTML = `<b>${hm(start)}${dayTag(start)} → ${hm(end)}${dayTag(end)}</b> · `
+    + `${hours.toFixed(1).replace('.', ',')} h · ${verdict}${future}`;
+}
+
 function renderHours(fast) {
-  const cur = fast?.current ?? null;
-  const last = (fast?.history ?? []).find((s) => s.ended_at) ?? null;
-  const ref = cur || last;
+  const { cur, ref } = fastRef();
   const badge = $('#hoursBadge');
 
   if (cur) {
-    const end = cur.ended_at ? new Date(cur.ended_at) : null;
-    badge.textContent = end ? 'terminé' : 'en cours';
-    badge.className = 'badge' + (end ? '' : ' live');
+    const ended = cur.ended_at ? new Date(cur.ended_at) : null;
+    badge.textContent = ended ? 'terminé' : 'en cours';
+    badge.className = 'badge' + (ended ? '' : ' live');
   } else {
     badge.textContent = ref ? 'dernier jeûne' : 'aucun jeûne';
     badge.className = 'badge';
   }
 
   const startInput = $('#hoursStart');
-  if (document.activeElement !== startInput) {
-    startInput.value = ref?.started_at ? toInputValue(new Date(ref.started_at)) : '';
+  if (startInput && document.activeElement !== startInput) {
+    startInput.value = ref && ref.started_at ? toInputValue(new Date(ref.started_at)) : '';
   }
-  const endInput = $('#hoursEnd');
-  if (document.activeElement !== endInput) {
-    endInput.value = ref?.ended_at ? toInputValue(new Date(ref.ended_at)) : '';
+  const endInput = $('#hoursEndTime');
+  if (endInput && document.activeElement !== endInput) {
+    endInput.value = defaultEndTime(ref, cur);
   }
-  $('#hoursEndNow').disabled = !cur;
+  if ($('#hoursEndNow')) $('#hoursEndNow').disabled = !cur;
 
   // Résumé lisible : l'édition est repliée derrière « Modifier ».
   const summary = $('#hoursSummary');
@@ -506,26 +574,63 @@ function renderHours(fast) {
     if (!ref) {
       summary.textContent = 'Aucun jeûne enregistré.';
     } else {
-      const s = new Date(ref.started_at);
-      const e = ref.ended_at ? new Date(ref.ended_at) : null;
-      const hhmm = (d) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      const dur = e ? `${((e - s) / 3600000).toFixed(1)} h` : 'en cours';
-      summary.textContent = `${hhmm(s)} → ${e ? hhmm(e) : '…'} · ${dur}`;
+      const st = new Date(ref.started_at);
+      const en = ref.ended_at ? new Date(ref.ended_at) : null;
+      const dur = en ? `${((en - st) / 3600000).toFixed(1).replace('.', ',')} h` : 'en cours';
+      summary.textContent = `${hhmm(st)} → ${en ? hhmm(en) : '…'} · ${dur}`;
     }
   }
+  updateEndPreview();
 }
+
+/* Raccourcis : l'heure qu'on veut poser est presque toujours l'une des trois. */
+$$('#endChips .chip').forEach((c) => c.addEventListener('click', () => {
+  const { ref, goal } = fastRef();
+  const start = ref ? new Date(ref.started_at) : new Date();
+  const now = new Date();
+  let d = now;
+  if (c.dataset.end === 'goal') {
+    const at = new Date(start.getTime() + (Number(ref && ref.protocol_hours || goal) || 16) * 3600000);
+    if (at.getTime() - Date.now() > 60000) {
+      toast('Objectif pas encore atteint — fin ramenée à maintenant.');
+    } else {
+      d = at;
+    }
+  } else if (c.dataset.end !== 'now') {
+    d = new Date(now.getTime() + Number(c.dataset.end) * 60000);
+  }
+  if ($('#hoursEndTime')) {
+    $('#hoursEndTime').value = hm(d);
+    updateEndPreview();
+  }
+}));
+
+['#hoursEndTime', '#hoursStart'].forEach((sel) => {
+  const el = $(sel);
+  if (el) el.addEventListener('input', updateEndPreview);
+});
 
 $('#hoursSave').addEventListener('click', async () => {
   const startVal = $('#hoursStart').value;
-  const endVal = $('#hoursEnd').value;
+  const endVal = $('#hoursEndTime').value;
+  const { cur, ref } = fastRef();
   if (!startVal && !endVal) { toast('Choisis au moins une heure'); return; }
-  if (startVal && endVal && new Date(endVal) <= new Date(startVal)) {
-    toast('La fin doit suivre le départ'); return;
+
+  const startDate = startVal ? new Date(startVal) : (ref ? new Date(ref.started_at) : null);
+  if (!startDate || Number.isNaN(startDate.getTime())) { toast('Heure de départ invalide'); return; }
+
+  const body = { started_at: startDate.toISOString() };
+  let endDate = null;
+  if (endVal) {
+    endDate = resolveEndDate(startDate, endVal);
+    if (!endDate || Number.isNaN(endDate.getTime())) { toast('Heure de fin invalide'); return; }
+    if (endDate.getTime() - Date.now() > 120000) {
+      toast('Une fin dans le futur n’a pas de sens ici — « Finir maintenant » la pose à l’instant.');
+      return;
+    }
+    body.ended_at = endDate.toISOString();
   }
-  const cur = state.fasting?.current ?? null;
-  const body = {};
-  if (startVal) body.started_at = new Date(startVal).toISOString();
-  if (endVal) body.ended_at = new Date(endVal).toISOString();
+
   try {
     if (cur) {
       await api(`/api/fasting/${cur.id}`, { method: 'PATCH', body });
@@ -533,34 +638,98 @@ $('#hoursSave').addEventListener('click', async () => {
       await api('/api/fasting/start', { method: 'POST', body: { started_at: body.started_at } });
       if (body.ended_at) {
         const fresh = await api('/api/fasting');
-        const id = fresh?.current?.id ?? fresh?.history?.[0]?.id;
+        const id = fresh && fresh.current ? fresh.current.id : (fresh.history && fresh.history[0] ? fresh.history[0].id : null);
         if (id) await api(`/api/fasting/${id}`, { method: 'PATCH', body: { ended_at: body.ended_at } });
       }
     }
     await loadFasting();
     toast('Horaires enregistrés');
+    if (endDate) celebrate(startDate, endDate, ref && ref.protocol_hours);
   } catch (e) { toast(e.message); }
 });
 
 $('#hoursEndNow').addEventListener('click', async () => {
-  const cur = state.fasting?.current;
+  const { cur } = fastRef();
   if (!cur) return;
+  const start = new Date(cur.started_at);
+  const now = new Date();
   try {
-    await api(`/api/fasting/${cur.id}`, {
-      method: 'PATCH', body: { ended_at: new Date().toISOString() },
-    });
+    await api(`/api/fasting/${cur.id}`, { method: 'PATCH', body: { ended_at: now.toISOString() } });
     await loadFasting();
     toast('Jeûne terminé');
+    celebrate(start, now, cur.protocol_hours);
   } catch (e) { toast(e.message); }
 });
 
 $('#fastToggle').addEventListener('click', async () => {
+  const { cur } = fastRef();
+  const start = cur ? new Date(cur.started_at) : null;
+  const goal = cur ? cur.protocol_hours : null;
   try {
-    const running = !!state.fasting?.current;
-    await api(running ? '/api/fasting/stop' : '/api/fasting/start', { method: 'POST', body: {} });
+    await api(cur ? '/api/fasting/stop' : '/api/fasting/start', { method: 'POST', body: {} });
     await loadFasting();
-    toast(running ? 'Jeûne terminé' : 'Jeûne démarré');
+    toast(cur ? 'Jeûne terminé' : 'Jeûne démarré');
+    if (start) celebrate(start, new Date(), goal);
   } catch (e) { toast(e.message); }
+});
+
+/* ─────────────── BRAVO À LA FIN DU JEÛNE ─────────────── */
+/* Une fois par session : les identifiants déjà félicités sont gardés sur
+   l'appareil, sinon la fenêtre reviendrait à chaque ouverture. */
+const CONGRATS_KEY = 'vital.congrats';
+
+function congratsSeen(id) {
+  try {
+    const a = JSON.parse(localStorage.getItem(CONGRATS_KEY) || '[]');
+    return Array.isArray(a) && a.includes(String(id));
+  } catch (e) { return false; }
+}
+
+function markCongrats(id) {
+  let a = [];
+  try { a = JSON.parse(localStorage.getItem(CONGRATS_KEY) || '[]') || []; } catch (e) { a = []; }
+  if (!Array.isArray(a)) a = [];
+  a = a.filter((x) => x !== String(id));
+  a.push(String(id));
+  while (a.length > 30) a.shift();
+  try { localStorage.setItem(CONGRATS_KEY, JSON.stringify(a)); } catch (e) { /* plein */ }
+}
+
+function fmtHours(ms) {
+  const total = Math.max(0, Math.round(ms / 60000));
+  return `${Math.floor(total / 60)} h ${String(total % 60).padStart(2, '0')}`;
+}
+
+function celebrate(start, end, goalH) {
+  if (!start || !end) return;
+  const goal = Number(goalH) || 0;
+  const box = $('#congrats');
+  if (!goal || !box) return;
+  const minutes = Math.round((end - start) / 60000);
+  if (minutes < goal * 60) return;               // objectif non atteint : rien à fêter
+
+  $('#congratsHours').textContent = fmtHours(end - start);
+  let sub = `Objectif ${goal} h atteint`;
+  if (goal < 24) {
+    const win = new Date(start.getTime() + 24 * 3600000);
+    sub += ` · fenêtre repas jusqu’à ${hm(win)}`;
+  }
+  const over = minutes - goal * 60;
+  if (over >= 30) sub += ` · ${over} min au-delà`;
+  $('#congratsSub').textContent = sub;
+  box.hidden = false;
+}
+
+function hideCongrats() {
+  const box = $('#congrats');
+  if (box) box.hidden = true;
+}
+
+/* Délégation au document : la fenêtre est déclarée avant les scripts, mais
+   un rattachement direct au nœud dépendrait de l'ordre du fichier. */
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-act="congrats-close"]')) { hideCongrats(); return; }
+  if (e.target.id === 'congrats') hideCongrats();
 });
 
 /* ─────────────── REPAS ─────────────── */

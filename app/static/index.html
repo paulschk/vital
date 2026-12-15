@@ -7,7 +7,7 @@
 <meta name="description" content="Vital — jeûne intermittent, nutrition et sommeil, auto-hébergé."/>
 <title>Vital</title>
 <link rel="manifest" href="manifest.webmanifest"/>
-<link rel="stylesheet" href="style.css?v=47"/>
+<link rel="stylesheet" href="style.css?v=50"/>
 <link rel="icon" href="icon.svg" type="image/svg+xml"/>
 </head>
 <body>
@@ -131,9 +131,15 @@
         <div class="row two">
           <label class="field"><span>Départ</span>
             <input class="input" id="hoursStart" type="datetime-local"/></label>
-          <label class="field"><span>Fin</span>
-            <input class="input" id="hoursEnd" type="datetime-local"/></label>
+          <label class="field"><span>Fin à</span>
+            <input class="input" id="hoursEndTime" type="time" step="60"/></label>
         </div>
+        <div class="chips wrap" id="endChips">
+          <button class="chip" data-end="now">Maintenant</button>
+          <button class="chip" data-end="goal">Objectif</button>
+          <button class="chip" data-end="-60">− 1 h</button>
+        </div>
+        <p class="end-preview" id="endPreview">—</p>
         <div class="row">
           <button class="btn" id="hoursSave">Enregistrer</button>
           <button class="btn ghost" id="hoursEndNow">Finir maintenant</button>
@@ -383,8 +389,18 @@
   <div class="sheet-body" id="sheetBody"></div>
 </div>
 
+  <div class="congrats" id="congrats" hidden>
+    <div class="congrats-card">
+      <div class="congrats-mark" aria-hidden="true">✓</div>
+      <h2 id="congratsTitle">Bravo</h2>
+      <p class="congrats-hours" id="congratsHours">—</p>
+      <p class="hint" id="congratsSub">Objectif atteint</p>
+      <button class="btn" data-act="congrats-close">Merci</button>
+    </div>
+  </div>
+
 <script src="seed-foods.js"></script>
 <script src="local.js"></script>
-<script src="app.js?v=47"></script>
+<script src="app.js?v=50"></script>
 </body>
 </html>
