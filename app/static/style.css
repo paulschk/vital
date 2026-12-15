@@ -591,3 +591,12 @@ input[type="time"].input{min-width:0;width:100%}
 }
 .congrats-card .hint{margin:0 0 18px;font-size:.86rem}
 .congrats-card .btn{width:100%}
+
+/* ── sélecteur d'heure dans la fenêtre « bravo » ── */
+.congrats-pick{display:flex;flex-direction:column;gap:10px;margin:0 0 14px}
+.congrats-pick .field{text-align:left}
+.congrats-pick .field span{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.congrats-pick .chips{justify-content:center;gap:6px}
+.congrats-pick .chip{padding:6px 11px;font-size:.78rem}
+.congrats-pick .end-preview{margin:0;font-size:.82rem;text-align:center}
+.congrats-pick .btn{margin-bottom:0}

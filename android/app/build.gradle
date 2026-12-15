@@ -24,8 +24,8 @@ android {
         applicationId "fr.poshaa.vital"
         minSdk 26   // Health Connect exige l'API 26
         targetSdk 36
-        versionCode 23300
-        versionName "2.33.0"
+        versionCode 23400
+        versionName "2.34.0"
     }
 
     buildTypes {

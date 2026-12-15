@@ -7,7 +7,7 @@
 <meta name="description" content="Vital — jeûne intermittent, nutrition et sommeil, auto-hébergé."/>
 <title>Vital</title>
 <link rel="manifest" href="manifest.webmanifest"/>
-<link rel="stylesheet" href="style.css?v=50"/>
+<link rel="stylesheet" href="style.css?v=53"/>
 <link rel="icon" href="icon.svg" type="image/svg+xml"/>
 </head>
 <body>
@@ -395,12 +395,24 @@
       <h2 id="congratsTitle">Bravo</h2>
       <p class="congrats-hours" id="congratsHours">—</p>
       <p class="hint" id="congratsSub">Objectif atteint</p>
-      <button class="btn" data-act="congrats-close">Merci</button>
+      <div class="congrats-pick" id="congratsPick" hidden>
+        <label class="field"><span>Fin à</span>
+          <input class="input" id="congratsEndTime" type="time" step="60"/></label>
+        <div class="chips wrap" id="congratsChips">
+          <button class="chip" data-cend="now">Maintenant</button>
+          <button class="chip" data-cend="goal">Objectif</button>
+          <button class="chip" data-cend="-60">− 1 h</button>
+        </div>
+        <p class="end-preview" id="congratsPreview">—</p>
+        <button class="btn" data-act="congrats-stop">Terminer à cette heure</button>
+        <button class="btn ghost" data-act="congrats-later">Continuer le jeûne</button>
+      </div>
+      <button class="btn" data-act="congrats-close" id="congratsOk">Merci</button>
     </div>
   </div>
 
 <script src="seed-foods.js"></script>
 <script src="local.js"></script>
-<script src="app.js?v=50"></script>
+<script src="app.js?v=53"></script>
 </body>
 </html>

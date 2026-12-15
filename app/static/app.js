@@ -537,7 +537,9 @@ function updateEndPreview() {
   const minutes = Math.round((end - start) / 60000);
   const diff = minutes - target * 60;
   const hours = minutes / 60;
-  const verdict = diff >= 0
+  /* Le champ d'heure ne retient pas les secondes du départ : à la minute près,
+     un objectif posé pile à l'heure est tenu, pas manqué d'une minute. */
+  const verdict = diff >= -1
     ? `<span class="ok">objectif ${target} h atteint</span>`
     : `<span class="off">objectif manqué de ${-diff} min</span>`;
   const future = end.getTime() - Date.now() > 120000 ? ' · <span class="off">dans le futur</span>' : '';
@@ -706,7 +708,7 @@ function celebrate(start, end, goalH) {
   const box = $('#congrats');
   if (!goal || !box) return;
   const minutes = Math.round((end - start) / 60000);
-  if (minutes < goal * 60) return;               // objectif non atteint : rien à fêter
+  if (minutes < goal * 60 - 1) return;           // objectif non atteint : rien à fêter
 
   $('#congratsHours').textContent = fmtHours(end - start);
   let sub = `Objectif ${goal} h atteint`;
@@ -717,7 +719,77 @@ function celebrate(start, end, goalH) {
   const over = minutes - goal * 60;
   if (over >= 30) sub += ` · ${over} min au-delà`;
   $('#congratsSub').textContent = sub;
+
+  /* Le jeûne court encore : c'est maintenant que la question de l'heure de fin
+     se pose, donc le sélecteur est dans la fenêtre. S'il est déjà terminé, il
+     n'y a plus rien à régler — un simple accusé de réception. */
+  const cur = state.fasting && state.fasting.current;
+  const pick = $('#congratsPick');
+  const ok = $('#congratsOk');
+  const running = !!(cur && !cur.ended_at);
+  if (pick) pick.hidden = !running;
+  if (ok) ok.hidden = running;
+  if (running && $('#congratsEndTime')) {
+    $('#congratsEndTime').value = hm(new Date());
+    updateCongratsPreview();
+  }
   box.hidden = false;
+}
+
+/* Même calcul que la carte Horaires : durée lue avant d'enregistrer. */
+function updateCongratsPreview() {
+  const el = $('#congratsPreview');
+  const field = $('#congratsEndTime');
+  const cur = state.fasting && state.fasting.current;
+  if (!el || !field || !cur) return;
+  const start = new Date(cur.started_at);
+  const end = resolveEndDate(start, field.value);
+  if (!end) { el.textContent = 'Heure invalide.'; return; }
+  const minutes = Math.round((end - start) / 60000);
+  const goal = Number(cur.protocol_hours || (state.fasting && state.fasting.protocol_hours) || 16);
+  const diff = minutes - goal * 60;
+  const verdict = diff >= -1
+    ? `<span class="ok">objectif ${goal} h atteint</span>`
+    : `<span class="off">objectif manqué de ${-diff} min</span>`;
+  const future = end.getTime() - Date.now() > 120000 ? ' · <span class="off">dans le futur</span>' : '';
+  el.innerHTML = `<b>${hm(start)} → ${hm(end)}</b> · ${(minutes / 60).toFixed(1).replace('.', ',')} h · ${verdict}${future}`;
+}
+
+function pickCongratsEnd(what) {
+  const cur = state.fasting && state.fasting.current;
+  if (!cur) return;
+  const start = new Date(cur.started_at);
+  const goal = Number(cur.protocol_hours || 16);
+  const now = new Date();
+  let d = now;
+  if (what === 'goal') {
+    const at = new Date(start.getTime() + goal * 3600000);
+    if (at.getTime() - Date.now() > 60000) toast('Objectif pas encore atteint — fin ramenée à maintenant.');
+    else d = at;
+  } else if (what !== 'now') {
+    d = new Date(now.getTime() + Number(what) * 60000);
+  }
+  const field = $('#congratsEndTime');
+  if (field) { field.value = hm(d); updateCongratsPreview(); }
+}
+
+async function stopFromCongrats() {
+  const cur = state.fasting && state.fasting.current;
+  if (!cur) return;
+  const start = new Date(cur.started_at);
+  const field = $('#congratsEndTime');
+  const end = resolveEndDate(start, field ? field.value : '');
+  if (!end) { toast('Heure de fin invalide.'); return; }
+  if (end.getTime() - Date.now() > 120000) {
+    toast('Cette heure est encore devant nous — « Maintenant » pose la fin à l’instant.');
+    return;
+  }
+  try {
+    await api(`/api/fasting/${cur.id}`, { method: 'PATCH', body: { ended_at: end.toISOString() } });
+    hideCongrats();
+    await loadFasting();
+    toast(`Jeûne terminé à ${hm(end)}.`);
+  } catch (e) { toast(e.message); }
 }
 
 function hideCongrats() {
@@ -728,8 +800,20 @@ function hideCongrats() {
 /* Délégation au document : la fenêtre est déclarée avant les scripts, mais
    un rattachement direct au nœud dépendrait de l'ordre du fichier. */
 document.addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-cend]');
+  if (chip) { pickCongratsEnd(chip.dataset.cend); return; }
   if (e.target.closest('[data-act="congrats-close"]')) { hideCongrats(); return; }
+  if (e.target.closest('[data-act="congrats-later"]')) {
+    hideCongrats();
+    toast('Le jeûne continue.');
+    return;
+  }
+  if (e.target.closest('[data-act="congrats-stop"]')) { stopFromCongrats(); return; }
   if (e.target.id === 'congrats') hideCongrats();
+});
+
+document.addEventListener('input', (e) => {
+  if (e.target && e.target.id === 'congratsEndTime') updateCongratsPreview();
 });
 
 /* ─────────────── REPAS ─────────────── */
