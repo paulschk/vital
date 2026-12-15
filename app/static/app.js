@@ -507,14 +507,13 @@ function fastRef() {
   };
 }
 
-/* Fin proposée : celle du jeûne s'il est terminé, sinon le moment de l'objectif. */
+/* Une fin n'est proposée que si le jeûne est déjà terminé. Sur un jeûne en cours
+   le champ reste VIDE : préremplir une heure faisait qu'« Enregistrer » après
+   une correction du départ envoyait aussi une fin — et arrêtait le jeûne. */
 function defaultEndTime(ref, cur) {
   if (!ref) return '';
   if (ref.ended_at) return hm(new Date(ref.ended_at));
-  const start = new Date(ref.started_at);
-  const goalAt = new Date(start.getTime() + (ref.protocol_hours || 0) * 3600000);
-  const now = new Date();
-  return hm(goalAt > now ? now : goalAt);
+  return '';
 }
 
 /* Aperçu vivant : la durée se lit avant d'enregistrer, et l'objectif est dit. */
@@ -523,9 +522,21 @@ function updateEndPreview() {
   if (!el) return;
   const { ref, goal } = fastRef();
   const field = $('#hoursEndTime');
-  const val = el && $('#hoursEndTime') ? $('#hoursEndTime').value : '';
-  if (!ref || !val) {
+  const val = field ? field.value : '';
+  if (!ref) {
     el.textContent = 'Choisis une heure de fin pour voir la durée.';
+    return;
+  }
+  const targetNow = Number(ref.protocol_hours || goal) || 16;
+  if (!val) {
+    /* Pas de fin choisie : on montre où en est le jeûne, et on dit que la fin
+       reste ouverte — un verdict « objectif manqué » n'aurait aucun sens ici. */
+    const started = new Date(ref.started_at);
+    const mins = ref.ended_at
+      ? Math.round((new Date(ref.ended_at) - started) / 60000)
+      : Math.round((Date.now() - started) / 60000);
+    el.innerHTML = `<b>${hm(started)} → …</b> · ${(mins / 60).toFixed(1).replace('.', ',')} h de jeûne`
+      + (ref.ended_at ? '' : ` · objectif ${targetNow} h · la fin reste ouverte`);
     return;
   }
   const start = new Date(ref.started_at);
@@ -541,10 +552,13 @@ function updateEndPreview() {
      un objectif posé pile à l'heure est tenu, pas manqué d'une minute. */
   const verdict = diff >= -1
     ? `<span class="ok">objectif ${target} h atteint</span>`
-    : `<span class="off">objectif manqué de ${-diff} min</span>`;
+    : `<span class="off">objectif manqué de ${spanText(-diff)}</span>`;
   const future = end.getTime() - Date.now() > 120000 ? ' · <span class="off">dans le futur</span>' : '';
+  /* Une fin posée sur un jeûne qui court l'arrête : on le dit AVANT d'enregistrer. */
+  const { cur } = fastRef();
+  const stop = cur && !cur.ended_at ? ' · <span class="off">le jeûne sera terminé</span>' : '';
   el.innerHTML = `<b>${hm(start)}${dayTag(start)} → ${hm(end)}${dayTag(end)}</b> · `
-    + `${hours.toFixed(1).replace('.', ',')} h · ${verdict}${future}`;
+    + `${hours.toFixed(1).replace('.', ',')} h · ${verdict}${future}${stop}`;
 }
 
 function renderHours(fast) {
@@ -737,6 +751,15 @@ function celebrate(start, end, goalH) {
 }
 
 /* Même calcul que la carte Horaires : durée lue avant d'enregistrer. */
+/* Écart lisible : au-delà d'une heure, on parle en heures. */
+function spanText(min) {
+  const m = Math.abs(Math.round(min));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r ? `${h} h ${r}` : `${h} h`;
+}
+
 function updateCongratsPreview() {
   const el = $('#congratsPreview');
   const field = $('#congratsEndTime');
@@ -750,7 +773,7 @@ function updateCongratsPreview() {
   const diff = minutes - goal * 60;
   const verdict = diff >= -1
     ? `<span class="ok">objectif ${goal} h atteint</span>`
-    : `<span class="off">objectif manqué de ${-diff} min</span>`;
+    : `<span class="off">objectif manqué de ${spanText(-diff)}</span>`;
   const future = end.getTime() - Date.now() > 120000 ? ' · <span class="off">dans le futur</span>' : '';
   el.innerHTML = `<b>${hm(start)} → ${hm(end)}</b> · ${(minutes / 60).toFixed(1).replace('.', ',')} h · ${verdict}${future}`;
 }
