@@ -178,12 +178,11 @@ public final class FastNotifier {
 
         b.setSmallIcon(android.R.drawable.ic_menu_recent_history)
                 .setContentTitle(state)
+                /* Ligne 2 : la phase. La fenêtre de repas passe en sous-titre,
+                   où elle reste lisible sous toutes les mises en forme — c'est
+                   l'information qu'il ne faut jamais aller chercher. */
                 .setContentText(phaseLine)
-                /* La carte promue est dépliée par défaut : les lignes suivantes
-                   sont donc lues sans geste — phase, objectif, fenêtre repas,
-                   toutes rendues par le système à la même taille. */
-                .setStyle(new Notification.BigTextStyle()
-                        .bigText(phaseLine + "\n" + goalLine + "\n" + windowLine))
+                .setSubText(windowLine)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .setShowWhen(true)
@@ -204,6 +203,17 @@ public final class FastNotifier {
            place la notification en tête. Une horloge à la taille du titre
            coûtait cette place — la durée reste dans le titre, rafraîchie à la
            minute, et le chronomètre de l'en-tête avance entre deux réveils. */
+
+        /* La barre de progression est la forme recommandée par la documentation
+           pour un suivi en cours, et elle reste éligible à la mise en avant. Sur
+           un système plus ancien, la mise en avant n'existe pas : le texte
+           enrichi y garde les trois lignes. */
+        if (Build.VERSION.SDK_INT >= 36) {
+            b.setStyle(progressStyle(ctx, startMs, targetHours));
+        } else {
+            b.setStyle(new Notification.BigTextStyle()
+                    .bigText(phaseLine + "\n" + goalLine + "\n" + windowLine));
+        }
 
         /* Si l'utilisateur retire la notification, elle doit revenir d'elle-même :
            le retrait est souvent un geste de nettoyage, pas une décision. */
@@ -245,6 +255,39 @@ public final class FastNotifier {
         PendingIntent pi = PendingIntent.getBroadcast(ctx, 5, i, flags);
         long interval = 60 * 1000L;
         am.setInexactRepeating(AlarmManager.RTC, System.currentTimeMillis() + interval, interval, pi);
+    }
+
+    /* Couleurs des segments, alignées sur celles de l'app. */
+    private static final int SEG_DIGESTION = 0xFF60A5FA;
+    private static final int SEG_ABSORPTION = 0xFF3B82F6;
+    private static final int SEG_LIPOLYSE = 0xFFA78BFA;
+    private static final int SEG_CETOSE = 0xFF22C55E;
+
+    /**
+     * La barre couvre 24 h : quatre segments aux frontières des phases
+     * physiologiques (4 h, 12 h, 16 h, 24 h), l'icône de suivi à la position
+     * courante, et un point à l'objectif du protocole. Sous « stylé par la
+     * progression », ce qui est devant la position reste vide : on lit d'un coup
+     * d'œil et le chemin parcouru et ce qu'il reste.
+     */
+    private static Notification.Style progressStyle(Context ctx, long startMs, double targetHours) {
+        long elapsedMs = Math.max(0L, System.currentTimeMillis() - startMs);
+        int minutes = (int) Math.min(24 * 60, elapsedMs / 60000L);
+        int goal = (int) Math.min(24 * 60, Math.round(targetHours * 60));
+
+        Notification.ProgressStyle ps = new Notification.ProgressStyle()
+                .setStyledByProgress(true)
+                .setProgress(minutes)
+                .addProgressSegment(new Notification.ProgressStyle.Segment(4 * 60).setColor(SEG_DIGESTION))
+                .addProgressSegment(new Notification.ProgressStyle.Segment(8 * 60).setColor(SEG_ABSORPTION))
+                .addProgressSegment(new Notification.ProgressStyle.Segment(4 * 60).setColor(SEG_LIPOLYSE))
+                .addProgressSegment(new Notification.ProgressStyle.Segment(8 * 60).setColor(SEG_CETOSE));
+        if (goal > 0 && goal < 24 * 60) {
+            ps.addProgressPoint(new Notification.ProgressStyle.Point(goal).setColor(0xFFFFFFFF));
+        }
+        ps.setProgressTrackerIcon(
+                android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_fast_tracker));
+        return ps;
     }
 
     static String trim(double v) {
