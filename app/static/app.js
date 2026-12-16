@@ -1194,14 +1194,27 @@ $('#foodQuery').addEventListener('input', (ev) => {
   searchTimer = setTimeout(() => searchFoods(q), 260);
 });
 
-async function searchFoods(q) {
+/* Frappe = base locale seulement. Le réseau n'est interrogé que si l'on appuie
+   sur le bouton : chaque préfixe tapé (« y », « ya », « yao »…) était jusqu'ici
+   une requête distincte, et Open Food Facts n'en accepte que dix par minute —
+   un seul mot inconnu suffisait à épuiser le quota. */
+async function searchFoods(q, net) {
   const el = $('#searchResults');
   if (q.length < 2) { el.innerHTML = ''; return; }
-  el.innerHTML = '<li class="empty">Recherche…</li>';
+  el.innerHTML = net
+    ? '<li class="empty">Recherche sur Open Food Facts…</li>'
+    : '<li class="empty">Recherche…</li>';
   try {
-    const rows = await api(`/api/foods/search?q=${encodeURIComponent(q)}&limit=20`);
+    const rows = await api(`/api/foods/search?q=${encodeURIComponent(q)}&limit=20${net ? '&off=1' : ''}`);
     if (!rows.length) {
-      el.innerHTML = `<li class="empty">Aucun résultat pour « ${esc(q)} »</li>`;
+      if (net) {
+        el.innerHTML = `<li class="empty">Aucun résultat pour « ${esc(q)} », même sur Open Food Facts.</li>`;
+        return;
+      }
+      el.innerHTML = `<li class="empty">Rien dans la base locale pour « ${esc(q)} ».</li>
+        <li class="off-row"><button class="off-search" data-off="1">Chercher sur Open Food Facts</button></li>`;
+      const btn = el.querySelector('.off-search');
+      if (btn) btn.addEventListener('click', () => searchFoods(q, true));
       return;
     }
     el.innerHTML = rows.map((f, i) => `

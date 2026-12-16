@@ -16,6 +16,7 @@ import threading
 import zipfile
 import sqlite3
 import urllib.parse
+import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -1048,11 +1049,13 @@ def _local_food_search(q: str, limit: int) -> list[dict]:
 
 
 @app.get("/api/foods/search")
-def foods_search_off(q: str = "", limit: int = 20) -> list[dict]:
-    """Recherche locale d'abord, puis OpenFoodFacts (mise en cache une heure).
+def foods_search_off(q: str = "", limit: int = 20, off: int = 0) -> list[dict]:
+    """Base locale ; OpenFoodFacts seulement si `off=1` (mise en cache une heure).
 
-    OpenFoodFacts limite son API de recherche à ~10 requêtes/minute : sans cache,
-    une recherche un peu répétée renvoie une liste vide sans le dire.
+    OpenFoodFacts limite son API de recherche à ~10 requêtes/minute. La recherche
+    est déclenchée à la frappe, donc chaque préfixe (« y », « ya », « yao »…)
+    était une requête distincte : un seul mot inconnu épuisait le quota. Le réseau
+    n'est désormais interrogé que sur un appui explicite sur le bouton.
     """
     q = q.strip()
     if len(q) < 2:
@@ -1060,6 +1063,8 @@ def foods_search_off(q: str = "", limit: int = 20) -> list[dict]:
     limit = max(1, min(limit, 40))
 
     local = _local_food_search(q, limit)
+    if not off:
+        return local
 
     key = q.lower()
     now = datetime.now().timestamp()
@@ -1081,6 +1086,7 @@ def foods_search_off(q: str = "", limit: int = 20) -> list[dict]:
         })
         url = f"https://world.openfoodfacts.org/cgi/search.pl?{params}"
         remote = []
+        failure = None
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Vital/1.0 (homelab perso)"})
             with urllib.request.urlopen(req, timeout=8) as r:
@@ -1108,8 +1114,18 @@ def foods_search_off(q: str = "", limit: int = 20) -> list[dict]:
                 })
             with _SEARCH_LOCK:
                 _SEARCH_CACHE[key] = (now, remote)
+        except urllib.error.HTTPError as e:
+            # 503 = quota de recherche (dix par minute) ; le reste = réseau.
+            failure = "quota" if e.code == 503 else "reseau"
         except Exception:
-            remote = []
+            failure = "reseau"
+
+        # Une recherche demandée explicitement et refusée doit le dire : renvoyer
+        # une liste vide ferait croire que le produit n'existe pas.
+        if failure and not remote:
+            raise HTTPException(503, "Open Food Facts limite les recherches à 10 par minute — réessaie dans une minute."
+                                if failure == "quota" else
+                                "Open Food Facts n’a pas répondu — réessaie.")
 
     seen = {(m.get("name") or "").lower() for m in local}
     merged = local + [m for m in remote if (m.get("name") or "").lower() not in seen]

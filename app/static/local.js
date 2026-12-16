@@ -235,7 +235,7 @@
     }
   }
 
-  async function searchFoods(q, limit) {
+  async function searchFoods(q, limit, net) {
     await seedFoods();
     const max = limit || 30;
     const words = norm(q).split(/\s+/).filter((w) => w.length > 2);
@@ -252,8 +252,10 @@
     local.sort((a, b) => (a.name || '').length - (b.name || '').length);
     const hits = local.slice(0, max).map((f) => ({ ...f, source: 'local' }));
 
-    // Un seul résultat local suffit : on n'attend pas le réseau pour l'afficher.
-    if (hits.length >= 1 || navigator.onLine === false) return hits;
+    /* Un seul résultat local suffit : on n'attend pas le réseau pour l'afficher.
+       Et sans appui explicite sur le bouton (`net`), on ne touche pas au réseau du
+       tout : chaque préfixe tapé serait une requête, dix par minute au mieux. */
+    if (hits.length >= 1 || navigator.onLine === false || !net) return hits;
 
     const remote = await offSearch(q, max);
     const seen = new Set(hits.map((f) => norm(f.name)));
@@ -756,7 +758,7 @@
   /* aliments */
   route('GET', /^\/api\/foods$/, async (m, q) => searchFoods(q.get('q') || '', Number(q.get('limit')) || 30));
   route('GET', /^\/api\/foods\/search$/, async (m, q) => {
-    const rows = await searchFoods(q.get('q') || '', Number(q.get('limit')) || 20);
+    const rows = await searchFoods(q.get('q') || '', Number(q.get('limit')) || 20, q.get('off') === '1');
     if (!rows.length && offLastError) {
       throw err(503, offLastError === 'timeout'
         ? 'Open Food Facts n’a pas répondu dans les 3,5 s — réessaie.'

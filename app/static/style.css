@@ -181,6 +181,18 @@ main{max-width:720px;margin:0 auto;padding:18px var(--pad) 8px}
 .meal-chips::-webkit-scrollbar{display:none}
 .meal-chips .chip{white-space:nowrap;flex:0 0 auto}
 
+/* Le seul chemin vers Open Food Facts : un appui explicite. */
+.off-row { list-style: none; padding: 2px 0 10px; }
+.off-search {
+  display: block; width: 100%; padding: 11px 14px;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.38);
+  color: #bfdbfe; border-radius: 12px;
+  font-size: .86rem; font-weight: 600; letter-spacing: .01em;
+  cursor: pointer;
+}
+.off-search:active { background: rgba(59, 130, 246, 0.24); }
+
 /* résultats de recherche : ajout en un appui */
 .results .result-row{
   display:flex;flex-direction:column;gap:8px;align-items:stretch;
