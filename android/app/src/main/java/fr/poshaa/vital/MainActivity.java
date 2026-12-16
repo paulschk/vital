@@ -339,6 +339,7 @@ public class MainActivity extends ComponentActivity {
                    réellement accordée par le système. */
                 o.put("canPostLiveUpdate", FastNotifier.canPostPromoted(ctx));
                 o.put("promoted", FastNotifier.isPromoted(ctx));
+                o.put("promotable", FastNotifier.hasPromotable(ctx));
                 /* Le service tourne-t-il ? Sans lui, la carte colorisée ne pèse
                    rien dans le classement. */
                 o.put("service", FastService.isRunning());

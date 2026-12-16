@@ -193,7 +193,10 @@ public final class FastNotifier {
                 .setWhen(startMs)
                 .setContentIntent(pi)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setCategory(Notification.CATEGORY_STOPWATCH);
+                .setCategory(Notification.CATEGORY_STOPWATCH)
+                /* Teinte de l'icône et du nom : autorisée. C'est `setColorized`
+                   — la carte entièrement peinte — qui disqualifie. */
+                .setColor(NOTIF_COLOR);
 
         /* Pas de RemoteViews, pas de carte colorisée : les deux sont
            incompatibles avec la mise en avant Android 16, et c'est elle qui
@@ -335,6 +338,30 @@ public final class FastNotifier {
             }
         } catch (Exception ignored) { }
         return false;
+    }
+
+    /**
+     * Android 16 : la notification publiée réunit-elle les critères STRUCTURELS de
+     * promotion ? À ne pas confondre avec canPostPromoted, qui dit seulement si
+     * l'app en a le droit. Les deux ensemble expliquent une place en tête absente :
+     * conforme + droit accordé + non promue = c'est l'utilisateur qui l'a refusée.
+     */
+    static String hasPromotable(Context ctx) {
+        if (Build.VERSION.SDK_INT < 23) return "n/a";
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return "n/a";
+            for (StatusBarNotification s : nm.getActiveNotifications()) {
+                if (s.getId() == ID) {
+                    Object r = Notification.class.getMethod("hasPromotableCharacteristics")
+                            .invoke(s.getNotification());
+                    return String.valueOf(r);
+                }
+            }
+            return "absente";
+        } catch (Throwable t) {
+            return "n/a";
+        }
     }
 
     /** Android 16 : l'app a-t-elle le droit de publier des « infos en direct » ?

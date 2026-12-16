@@ -2496,7 +2496,9 @@ async function renderSettings() {
         ${notif && notif.canPostLiveUpdate !== undefined ? `
         <div class="kv"><span>Place en tête</span><b>${notif.promoted
           ? 'accordée'
-          : (notif.canPostLiveUpdate ? 'possible — Android ne l’a pas accordée' : 'indisponible sur ce système')}</b></div>` : ''}
+          : notif.promotable === 'true' ? 'conforme, Android ne l’a pas accordée'
+          : notif.promotable === 'false' ? 'refusée — la forme ne convient pas'
+          : 'indisponible sur ce système'}</b></div>` : ''}
         <div class="links">
           <button class="btn ghost" data-act="notif-test">Tester</button>
           <button class="btn ghost" data-act="notif-perm">Autoriser</button>
