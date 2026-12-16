@@ -177,42 +177,29 @@ public final class FastNotifier {
 
         b.setSmallIcon(android.R.drawable.ic_menu_recent_history)
                 .setContentTitle(title)
-                .setContentText(text + " · " + windowLine)
+                .setContentText(text)
+                /* Les trois informations tiennent dans la vue dépliée : la ligne
+                   du milieu (objectif ou fenêtre ouverte) puis la fenêtre repas.
+                   Rien n'est perdu, seulement replié. */
+                .setStyle(new Notification.BigTextStyle().bigText(text + "\n" + windowLine))
+                .setSubText(windowLine)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
-                .setShowWhen(false)
+                .setShowWhen(true)
+                /* Minuteur rendu par le système : il avance sans réveiller l'app.
+                   `when` étant l'heure de début, le plancton du classement nous
+                   pénalise — d'où la demande de promotion juste en dessous. */
+                .setUsesChronometer(true)
                 .setWhen(startMs)
                 .setContentIntent(pi)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setCategory(Notification.CATEGORY_STOPWATCH)
-                /* Carte colorisée : le comparateur d'Android place cet étage avant
-                   la messagerie, les contacts et l'égalité d'importance. Encore
-                   faut-il un service au premier plan pour qu'il compte — c'est le
-                   rôle de FastService. Couleur sombre, cohérente avec l'app. */
-                .setColor(NOTIF_COLOR)
-                .setColorized(true);
+                .setCategory(Notification.CATEGORY_STOPWATCH);
 
-        /* Minuteur vivant à la taille du titre : la vue standard ne sait pas le
-           redimensionner, elle le relègue dans l'en-tête. Ici il prend la place
-           du texte « 3 h 40 », qui n'est rafraîchi qu'à la minute.
-
-           Chronometer mesure l'écart à une base *monotone*
-           (`SystemClock.elapsedRealtime`), jamais à une heure murale : lui passer
-           l'heure de début du jeûne le fait compter depuis 1970. On translate donc
-           le début dans la même horloge que lui. */
-        long elapsedMs = System.currentTimeMillis() - startMs;
-        if (startMs < 1_600_000_000_000L || elapsedMs < 0L) {
-            elapsedMs = 0L;   // horodatage aberrant : on affiche zéro, pas 57 ans
-        }
-        long monoBase = android.os.SystemClock.elapsedRealtime() - elapsedMs;
-        android.widget.RemoteViews views =
-                new android.widget.RemoteViews(ctx.getPackageName(), R.layout.notif_fast);
-        views.setTextViewText(R.id.notif_phase, phaseText + " —");
-        views.setChronometer(R.id.notif_timer, monoBase, "%s", true);
-        views.setTextViewText(R.id.notif_line2, text);
-        views.setTextViewText(R.id.notif_line3, windowLine);
-        views.setOnClickPendingIntent(R.id.notif_root, pi);
-        b.setCustomContentView(views);
+        /* Pas de RemoteViews, pas de carte colorisée : les deux sont
+           incompatibles avec la mise en avant Android 16, et c'est elle qui
+           place la notification en tête. Une horloge à la taille du titre
+           coûtait cette place — la durée reste dans le titre, rafraîchie à la
+           minute, et le chronomètre de l'en-tête avance entre deux réveils. */
 
         /* Si l'utilisateur retire la notification, elle doit revenir d'elle-même :
            le retrait est souvent un geste de nettoyage, pas une décision. */
@@ -228,10 +215,10 @@ public final class FastNotifier {
 
         Notification built = b.build();
         /* Demande de promotion : le système décide. Critères de la doc Android 16
-           (tous respectés ici) — style standard, ongoing, titre présent, pas de
-           RemoteViews, pas de group summary, pas de setColorized, canal non MIN.
-           L'utilisateur garde la main : il peut rétrograder la notification en
-           notification normale depuis les réglages système. */
+           — style Standard/BigText, ongoing, titre présent, pas de RemoteViews,
+           pas de group summary, PAS de setColorized, canal non MIN. L'un des deux
+           étages y renonce : la carte colorisée a été retirée au profit de la
+           promotion, sinon la notification descend au fil des nouvelles. */
         if (Build.VERSION.SDK_INT >= 36) {
             built.extras.putBoolean(EXTRA_PROMOTED, true);
         }

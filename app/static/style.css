@@ -602,22 +602,27 @@ input[type="time"].input{min-width:0;width:100%}
 .congrats-pick .btn{margin-bottom:0}
 
 /* ── tirer vers le bas pour relire les nuits ── */
+/* La bande verte remplit exactement l'espace ouvert entre la barre du haut et
+   le contenu : sa hauteur suit le doigt, donc la couleur « pousse » la page. */
 .ptr{
-  /* La barre du haut est collante (z-index 50) : l'indicateur glisse juste
-     en dessous d'elle, sinon il reste caché derrière. */
   position:fixed;left:0;right:0;top:calc(56px + env(safe-area-inset-top, 0px));z-index:45;
-  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;
-  height:104px;padding-bottom:10px;pointer-events:none;
-  transform:translateY(-104px);opacity:0;
-  transition:transform .26s cubic-bezier(.22,.61,.36,1), opacity .2s;
+  height:0;overflow:hidden;pointer-events:none;
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  background:linear-gradient(180deg,rgba(34,197,94,.30),rgba(34,197,94,.08));
+  border-bottom:1px solid rgba(34,197,94,.20);
+  transition:height .26s cubic-bezier(.22,.61,.36,1);
 }
-.ptr.on{opacity:1;transition:none}
+.ptr.on{transition:none}
+.ptr.armed{
+  background:linear-gradient(180deg,rgba(34,197,94,.62),rgba(34,197,94,.28));
+  border-bottom-color:rgba(34,197,94,.55);
+}
 .ptr-ring{
-  width:24px;height:24px;border-radius:50%;
-  border:2px solid rgba(255,255,255,.16);border-top-color:var(--accent);
+  flex:0 0 auto;width:22px;height:22px;border-radius:50%;
+  border:2px solid rgba(255,255,255,.22);border-top-color:#86efac;
 }
 .ptr.spin .ptr-ring{animation:ptrSpin .75s linear infinite}
 @keyframes ptrSpin{to{transform:rotate(360deg)}}
-.ptr-label{font-size:.74rem;color:var(--muted);letter-spacing:.02em}
-.ptr.teinte .ptr-label{color:var(--accent-soft)}
+.ptr-label{font-size:.8rem;font-weight:600;color:#d1fae5;white-space:nowrap}
+.ptr.armed .ptr-label{color:#fff}
 #view-sleep{will-change:transform}

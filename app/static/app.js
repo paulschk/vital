@@ -2493,6 +2493,10 @@ async function renderSettings() {
           <span class="badge ${ok ? 'ok' : 'off'}">${ok ? 'actives' : 'bloquées'}</span></div>
         <div class="kv"><span>Permission</span><b>${notif ? (notif.permission ? 'accordée' : 'refusée') : '—'}</b></div>
         <div class="kv"><span>Système</span><b>${notif ? (notif.enabled ? 'autorisées' : 'désactivées') : '—'}</b></div>
+        ${notif && notif.canPostLiveUpdate !== undefined ? `
+        <div class="kv"><span>Place en tête</span><b>${notif.promoted
+          ? 'accordée'
+          : (notif.canPostLiveUpdate ? 'possible — Android ne l’a pas accordée' : 'indisponible sur ce système')}</b></div>` : ''}
         <div class="links">
           <button class="btn ghost" data-act="notif-test">Tester</button>
           <button class="btn ghost" data-act="notif-perm">Autoriser</button>
@@ -2776,35 +2780,37 @@ if (hcPref(HC_READ_KEY)) setTimeout(() => readActivity(7), 1200);
   const place = (d) => {
     const y = Math.round(d * 0.55);
     view.style.transform = y ? `translateY(${y}px)` : '';
-    ptr.style.transform = `translateY(${Math.min(y, MAX) - MAX}px)`;
-    ptr.style.opacity = y > 6 ? '1' : '0';
-    ptr.classList.toggle('on', y > 6);
-    ring.style.transform = `rotate(${y * 4}deg)`;
+    // La bande verte remplit l'espace ouvert : sa hauteur est celle du tirage.
+    ptr.style.height = Math.min(y, MAX) + 'px';
+    ptr.classList.toggle('on', y > 2);
     const armed = d >= THRESHOLD;
-    ptr.classList.toggle('teinte', armed);
-    if (label && !busy) label.textContent = armed ? 'Relâche pour rafraîchir' : 'Tirer pour rafraîchir';
+    ptr.classList.toggle('armed', armed);
+    ring.style.transform = `rotate(${y * 4}deg)`;
+    if (label && !busy) label.textContent = armed ? 'Relâcher pour actualiser' : 'Tirer pour actualiser';
   };
 
   const settle = () => {
     view.style.transition = 'transform .26s cubic-bezier(.22,.61,.36,1)';
     view.style.transform = '';
-    ptr.style.transition = 'transform .26s cubic-bezier(.22,.61,.36,1), opacity .2s';
-    ptr.style.transform = `translateY(-${MAX}px)`;
-    ptr.style.opacity = '0';
-    ptr.classList.remove('on', 'teinte', 'spin');
+    ptr.classList.remove('on', 'armed', 'spin');
+    ptr.style.height = '0px';
     ring.style.transform = '';
     pulling = false;
-    setTimeout(() => { view.style.transition = ''; }, 300);
+    setTimeout(() => {
+      view.style.transition = '';
+      ptr.style.height = '';
+      if (label) label.textContent = 'Tirer pour actualiser';
+    }, 320);
   };
 
   async function refresh() {
     if (busy) return;
     busy = true;
-    ptr.classList.add('on', 'spin');
+    ptr.classList.add('on', 'armed', 'spin');
+    ptr.style.height = '64px';
     if (label) label.textContent = 'Lecture des nuits…';
     view.style.transition = 'transform .2s';
     view.style.transform = 'translateY(64px)';
-    ptr.style.transform = `translateY(-${MAX - 64}px)`;
     try {
       // En mode local, la source est le fournisseur de Sleep as Android :
       // il faut forcer une relecture, pas seulement recharger l'écran.
@@ -2817,7 +2823,6 @@ if (hcPref(HC_READ_KEY)) setTimeout(() => readActivity(7), 1200);
       toast('Rafraîchissement impossible : ' + e.message);
     } finally {
       busy = false;
-      if (label) label.textContent = 'Tirer pour rafraîchir';
       settle();
     }
   }
