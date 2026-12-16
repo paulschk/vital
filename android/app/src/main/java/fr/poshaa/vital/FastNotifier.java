@@ -33,7 +33,6 @@ public final class FastNotifier {
        du volet et sur l'écran de verrouillage. Clé de l'extra
        `NotificationCompat.EXTRA_REQUEST_PROMOTED_ONGOING` — recopiée en clair car
        la version d'androidx.core du projet (1.13) est antérieure à l'API. */
-    static final String EXTRA_PROMOTED = "android.requestPromotedOngoing";
     /** FLAG_PROMOTED_ONGOING : positionné par le système, jamais par l'app. */
     static final int FLAG_PROMOTED = 0x00040000;
 
@@ -178,42 +177,58 @@ public final class FastNotifier {
 
         b.setSmallIcon(android.R.drawable.ic_menu_recent_history)
                 .setContentTitle(state)
-                /* Ligne 2 : la phase. La fenêtre de repas passe en sous-titre,
-                   où elle reste lisible sous toutes les mises en forme — c'est
-                   l'information qu'il ne faut jamais aller chercher. */
+                /* Le texte standard reste renseigné : il sert à la montre, à
+                   l'accessibilité et aux affichages qui ne lisent pas une vue
+                   personnalisée. Les trois lignes y tiennent. */
                 .setContentText(phaseLine)
-                .setSubText(windowLine)
+                .setStyle(new Notification.BigTextStyle()
+                        .bigText(phaseLine + "\n" + goalLine + "\n" + windowLine))
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
-                .setShowWhen(true)
-                /* Minuteur rendu par le système : il avance sans réveiller l'app.
-                   `when` étant l'heure de début, le plancton du classement nous
-                   pénalise — d'où la demande de promotion juste en dessous. */
-                .setUsesChronometer(true)
-                .setWhen(startMs)
+                /* `when` sert au classement du volet. À l'heure du départ, elle
+                   vieillit avec le jeûne et descend sous tout ce qui est plus
+                   récent — c'était la cause du rang « presque tout en bas ». La
+                   notification est republiée chaque minute : on y met donc
+                   l'instant de publication. Rien ne l'affiche (showWhen est
+                   désactivé), et le minuteur de la vue ne s'en sert pas : il est
+                   piloté par une base monotone. */
+                .setShowWhen(false)
+                .setWhen(now)
                 .setContentIntent(pi)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory(Notification.CATEGORY_STOPWATCH)
-                /* Teinte de l'icône et du nom : autorisée. C'est `setColorized`
-                   — la carte entièrement peinte — qui disqualifie. */
-                .setColor(NOTIF_COLOR);
+                /* Carte colorisée : sans la mise en avant (qu'une vue
+                   personnalisée interdit), c'est le meilleur étage de tri qui
+                   reste, et il exige un service au premier plan — d'où
+                   FastService. */
+                .setColor(NOTIF_COLOR)
+                .setColorized(true);
 
-        /* Pas de RemoteViews, pas de carte colorisée : les deux sont
-           incompatibles avec la mise en avant Android 16, et c'est elle qui
-           place la notification en tête. Une horloge à la taille du titre
-           coûtait cette place — la durée reste dans le titre, rafraîchie à la
-           minute, et le chronomètre de l'en-tête avance entre deux réveils. */
-
-        /* La barre de progression est la forme recommandée par la documentation
-           pour un suivi en cours, et elle reste éligible à la mise en avant. Sur
-           un système plus ancien, la mise en avant n'existe pas : le texte
-           enrichi y garde les trois lignes. */
-        if (Build.VERSION.SDK_INT >= 36) {
-            b.setStyle(progressStyle(ctx, startMs, targetHours));
-        } else {
-            b.setStyle(new Notification.BigTextStyle()
-                    .bigText(phaseLine + "\n" + goalLine + "\n" + windowLine));
+        /* Deux mises en page : repliée, la phase et le minuteur à la taille du
+           titre ; dépliée, les détails. Le minuteur est le widget Chronometer
+           d'Android — il avance sans réveiller l'application, là où un texte
+           gravé à la main ne bougerait qu'à la minute. */
+        long elapsedMs = System.currentTimeMillis() - startMs;
+        if (startMs < 1_600_000_000_000L || elapsedMs < 0L) {
+            elapsedMs = 0L;   // horodatage aberrant : on affiche zéro, pas 57 ans
         }
+        long monoBase = android.os.SystemClock.elapsedRealtime() - elapsedMs;
+        android.widget.RemoteViews compact =
+                new android.widget.RemoteViews(ctx.getPackageName(), R.layout.notif_fast_compact);
+        compact.setTextViewText(R.id.notif_phase, phaseLine);
+        compact.setChronometer(R.id.notif_timer, monoBase, "%s", true);
+        compact.setOnClickPendingIntent(R.id.notif_compact_root, pi);
+
+        android.widget.RemoteViews detail =
+                new android.widget.RemoteViews(ctx.getPackageName(), R.layout.notif_fast);
+        detail.setTextViewText(R.id.notif_phase, phaseLine);
+        detail.setChronometer(R.id.notif_timer, monoBase, "%s", true);
+        detail.setTextViewText(R.id.notif_line2, goalLine);
+        detail.setTextViewText(R.id.notif_line3, windowLine);
+        detail.setOnClickPendingIntent(R.id.notif_root, pi);
+
+        b.setCustomContentView(compact);
+        b.setCustomBigContentView(detail);
 
         /* Si l'utilisateur retire la notification, elle doit revenir d'elle-même :
            le retrait est souvent un geste de nettoyage, pas une décision. */
@@ -233,9 +248,9 @@ public final class FastNotifier {
            pas de group summary, PAS de setColorized, canal non MIN. L'un des deux
            étages y renonce : la carte colorisée a été retirée au profit de la
            promotion, sinon la notification descend au fil des nouvelles. */
-        if (Build.VERSION.SDK_INT >= 36) {
-            built.extras.putBoolean(EXTRA_PROMOTED, true);
-        }
+        /* Pas de demande de promotion : une vue personnalisée l'interdit, et
+           une demande qui ne peut pas aboutir induirait en erreur. Le diagnostic
+           des Réglages le dit alors franchement. */
         return built;
     }
 
@@ -255,39 +270,6 @@ public final class FastNotifier {
         PendingIntent pi = PendingIntent.getBroadcast(ctx, 5, i, flags);
         long interval = 60 * 1000L;
         am.setInexactRepeating(AlarmManager.RTC, System.currentTimeMillis() + interval, interval, pi);
-    }
-
-    /* Couleurs des segments, alignées sur celles de l'app. */
-    private static final int SEG_DIGESTION = 0xFF60A5FA;
-    private static final int SEG_ABSORPTION = 0xFF3B82F6;
-    private static final int SEG_LIPOLYSE = 0xFFA78BFA;
-    private static final int SEG_CETOSE = 0xFF22C55E;
-
-    /**
-     * La barre couvre 24 h : quatre segments aux frontières des phases
-     * physiologiques (4 h, 12 h, 16 h, 24 h), l'icône de suivi à la position
-     * courante, et un point à l'objectif du protocole. Sous « stylé par la
-     * progression », ce qui est devant la position reste vide : on lit d'un coup
-     * d'œil et le chemin parcouru et ce qu'il reste.
-     */
-    private static Notification.Style progressStyle(Context ctx, long startMs, double targetHours) {
-        long elapsedMs = Math.max(0L, System.currentTimeMillis() - startMs);
-        int minutes = (int) Math.min(24 * 60, elapsedMs / 60000L);
-        int goal = (int) Math.min(24 * 60, Math.round(targetHours * 60));
-
-        Notification.ProgressStyle ps = new Notification.ProgressStyle()
-                .setStyledByProgress(true)
-                .setProgress(minutes)
-                .addProgressSegment(new Notification.ProgressStyle.Segment(4 * 60).setColor(SEG_DIGESTION))
-                .addProgressSegment(new Notification.ProgressStyle.Segment(8 * 60).setColor(SEG_ABSORPTION))
-                .addProgressSegment(new Notification.ProgressStyle.Segment(4 * 60).setColor(SEG_LIPOLYSE))
-                .addProgressSegment(new Notification.ProgressStyle.Segment(8 * 60).setColor(SEG_CETOSE));
-        if (goal > 0 && goal < 24 * 60) {
-            ps.addProgressPoint(new Notification.ProgressStyle.Point(goal).setColor(0xFFFFFFFF));
-        }
-        ps.setProgressTrackerIcon(
-                android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_fast_tracker));
-        return ps;
     }
 
     static String trim(double v) {

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vue repliée : la phase et le minuteur. Rien d'autre.
+
+  Le détail — objectif, fenêtre de repas — vit dans la vue dépliée
+  (notif_fast.xml) : repliée, la notification doit se lire d'un coup d'œil, et
+  chaque ligne de plus est une ligne de moins pour ce qui compte.
+
+  Les identifiants sont les mêmes que dans la vue dépliée : ce sont deux mises
+  en page distinctes, chacune portant sa propre paire phase + minuteur.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/notif_compact_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="9dp"
+    android:paddingBottom="11dp"
+    android:background="#111827">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/notif_phase"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#f8fafc" />
+
+        <Chronometer
+            android:id="@+id/notif_timer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="9dp"
+            android:format="%s"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#f8fafc" />
+    </LinearLayout>
+</LinearLayout>

@@ -2497,7 +2497,7 @@ async function renderSettings() {
         <div class="kv"><span>Place en tête</span><b>${notif.promoted
           ? 'accordée'
           : notif.promotable === 'true' ? 'conforme, Android ne l’a pas accordée'
-          : notif.promotable === 'false' ? 'refusée — la forme ne convient pas'
+          : notif.promotable === 'false' ? 'non éligible — mise en page personnalisée'
           : 'indisponible sur ce système'}</b></div>` : ''}
         <div class="links">
           <button class="btn ghost" data-act="notif-test">Tester</button>
