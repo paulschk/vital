@@ -133,28 +133,30 @@ public final class FastNotifier {
         if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pi = PendingIntent.getActivity(ctx, 3, open, flags);
 
-        /* Première ligne : la phase, un tiret, puis le minuteur vivant — rendu par
-           la vue personnalisée ci-dessous, à la taille du titre. Le titre et le
-           texte standards restent renseignés pour l'accessibilité, la montre et
-           les affichages embarqués, qui ne savent pas lire une vue personnalisée. */
-        /* Trois régimes, trois messages. Pendant le jeûne : l'objectif et l'heure de
-           fin. Une fois l'objectif atteint : le temps qu'il reste pour manger, qui
-           est alors la seule chose utile. Après la fenêtre : plus rien à attendre. */
-        String phaseText;
-        String text;
-        if (now < endAt) {
-            phaseText = phase;
-            text = String.format("Objectif %s h · fin %s", trim(targetHours), endLabel);
+        /* Une information par ligne, et une seule taille de texte par ligne.
+           Le titre porte l'ÉTAT du jeûne (le compteur vivant de l'en-tête donne la
+           durée) ; la deuxième ligne porte la PHASE physiologique. Les deux étaient
+           mêlés — « Digestion — 3 h 40 » — et la durée se répétait dans le titre et
+           dans le compteur, à deux tailles différentes. */
+        String state;
+        String goalLine;
+        if (startMs > now) {
+            state = "Départ programmé";
+            goalLine = String.format("Objectif %s h · départ dans %s", trim(targetHours), shortSpan(startMs - now));
+        } else if (now < endAt) {
+            state = "En cours";
+            goalLine = String.format("Objectif %s h · fin %s", trim(targetHours), endLabel);
         } else if (targetHours >= 24) {
-            phaseText = "Repas";
-            text = "Jeûne de 24 h : pas de fenêtre de repas";
+            state = "Objectif atteint";
+            goalLine = "Jeûne de 24 h : pas de fenêtre de repas";
         } else if (now < windowEnd) {
-            phaseText = "Repas · " + shortSpan(windowEnd - now);
-            text = String.format("Fenêtre jusqu’à %s · %s h pour manger", hhmm(windowEnd), trim(24 - targetHours));
+            state = "Objectif atteint";
+            goalLine = String.format("Fenêtre jusqu’à %s · %s h pour manger", hhmm(windowEnd), trim(24 - targetHours));
         } else {
-            phaseText = "Fenêtre close";
-            text = "Période d’alimentation terminée";
+            state = "Fenêtre close";
+            goalLine = "Période d’alimentation terminée";
         }
+        String phaseLine = startMs > now ? "Le jeûne n’a pas encore commencé" : phase;
 
         /* Fenêtre d'alimentation, toujours affichée : ses bornes pendant le
            jeûne, le temps restant dès qu'elle est ouverte. */
@@ -170,19 +172,18 @@ public final class FastNotifier {
             windowLine = String.format("Fenêtre repas terminée à %s", hhmm(windowEnd));
         }
 
-        String title = phaseText + " — " + elapsedLabel(now - startMs);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(ctx, CHANNEL)
                 : new Notification.Builder(ctx);
 
         b.setSmallIcon(android.R.drawable.ic_menu_recent_history)
-                .setContentTitle(title)
-                .setContentText(text)
-                /* Les trois informations tiennent dans la vue dépliée : la ligne
-                   du milieu (objectif ou fenêtre ouverte) puis la fenêtre repas.
-                   Rien n'est perdu, seulement replié. */
-                .setStyle(new Notification.BigTextStyle().bigText(text + "\n" + windowLine))
-                .setSubText(windowLine)
+                .setContentTitle(state)
+                .setContentText(phaseLine)
+                /* La carte promue est dépliée par défaut : les lignes suivantes
+                   sont donc lues sans geste — phase, objectif, fenêtre repas,
+                   toutes rendues par le système à la même taille. */
+                .setStyle(new Notification.BigTextStyle()
+                        .bigText(phaseLine + "\n" + goalLine + "\n" + windowLine))
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .setShowWhen(true)
