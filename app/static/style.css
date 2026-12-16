@@ -600,3 +600,24 @@ input[type="time"].input{min-width:0;width:100%}
 .congrats-pick .chip{padding:6px 11px;font-size:.78rem}
 .congrats-pick .end-preview{margin:0;font-size:.82rem;text-align:center}
 .congrats-pick .btn{margin-bottom:0}
+
+/* ── tirer vers le bas pour relire les nuits ── */
+.ptr{
+  /* La barre du haut est collante (z-index 50) : l'indicateur glisse juste
+     en dessous d'elle, sinon il reste caché derrière. */
+  position:fixed;left:0;right:0;top:calc(56px + env(safe-area-inset-top, 0px));z-index:45;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;
+  height:104px;padding-bottom:10px;pointer-events:none;
+  transform:translateY(-104px);opacity:0;
+  transition:transform .26s cubic-bezier(.22,.61,.36,1), opacity .2s;
+}
+.ptr.on{opacity:1;transition:none}
+.ptr-ring{
+  width:24px;height:24px;border-radius:50%;
+  border:2px solid rgba(255,255,255,.16);border-top-color:var(--accent);
+}
+.ptr.spin .ptr-ring{animation:ptrSpin .75s linear infinite}
+@keyframes ptrSpin{to{transform:rotate(360deg)}}
+.ptr-label{font-size:.74rem;color:var(--muted);letter-spacing:.02em}
+.ptr.teinte .ptr-label{color:var(--accent-soft)}
+#view-sleep{will-change:transform}

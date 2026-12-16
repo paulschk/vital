@@ -2753,3 +2753,105 @@ showView('home');
    travaillerait sur les chiffres de la veille. Le pont répond quand il a
    fini, la page n'attend pas. */
 if (hcPref(HC_READ_KEY)) setTimeout(() => readActivity(7), 1200);
+
+/* ─────────────── TIRER VERS LE BAS : RELIRE LES NUITS ─────────────── */
+/* La WebView a l'overscroll coupé (le rebond déplaçait la barre du bas), donc
+   aucun rafraîchissement natif n'existe : le geste est tenu à la main.
+   Le contenu suit le doigt avec une résistance, l'indicateur tourne, et au-delà
+   du seuil on relit Sleep as Android puis on redessine les nuits. */
+(function pullToRefreshSleep() {
+  const view = document.getElementById('view-sleep');
+  const ptr = document.getElementById('ptr');
+  const label = document.getElementById('ptrLabel');
+  const ring = ptr ? ptr.querySelector('.ptr-ring') : null;
+  if (!view || !ptr || !ring) return;
+
+  const THRESHOLD = 72;      // px de tirage nécessaire
+  const MAX = 104;
+  let startY = 0;
+  let base = 0;
+  let pulling = false;
+  let busy = false;
+
+  const place = (d) => {
+    const y = Math.round(d * 0.55);
+    view.style.transform = y ? `translateY(${y}px)` : '';
+    ptr.style.transform = `translateY(${Math.min(y, MAX) - MAX}px)`;
+    ptr.style.opacity = y > 6 ? '1' : '0';
+    ptr.classList.toggle('on', y > 6);
+    ring.style.transform = `rotate(${y * 4}deg)`;
+    const armed = d >= THRESHOLD;
+    ptr.classList.toggle('teinte', armed);
+    if (label && !busy) label.textContent = armed ? 'Relâche pour rafraîchir' : 'Tirer pour rafraîchir';
+  };
+
+  const settle = () => {
+    view.style.transition = 'transform .26s cubic-bezier(.22,.61,.36,1)';
+    view.style.transform = '';
+    ptr.style.transition = 'transform .26s cubic-bezier(.22,.61,.36,1), opacity .2s';
+    ptr.style.transform = `translateY(-${MAX}px)`;
+    ptr.style.opacity = '0';
+    ptr.classList.remove('on', 'teinte', 'spin');
+    ring.style.transform = '';
+    pulling = false;
+    setTimeout(() => { view.style.transition = ''; }, 300);
+  };
+
+  async function refresh() {
+    if (busy) return;
+    busy = true;
+    ptr.classList.add('on', 'spin');
+    if (label) label.textContent = 'Lecture des nuits…';
+    view.style.transition = 'transform .2s';
+    view.style.transform = 'translateY(64px)';
+    ptr.style.transform = `translateY(-${MAX - 64}px)`;
+    try {
+      // En mode local, la source est le fournisseur de Sleep as Android :
+      // il faut forcer une relecture, pas seulement recharger l'écran.
+      if (window.VITAL_LOCAL && window.LocalAPI && window.LocalAPI.resyncSleep) {
+        await window.LocalAPI.resyncSleep();
+      }
+      await loadSleep();
+      toast('Nuits relues');
+    } catch (e) {
+      toast('Rafraîchissement impossible : ' + e.message);
+    } finally {
+      busy = false;
+      if (label) label.textContent = 'Tirer pour rafraîchir';
+      settle();
+    }
+  }
+
+  view.addEventListener('touchstart', (e) => {
+    if (busy || e.touches.length !== 1) return;
+    if (state.view !== 'sleep') return;
+    if (window.scrollY > 0 || document.documentElement.scrollTop > 0) return;
+    startY = e.touches[0].clientY;
+    base = 0;
+    pulling = true;
+  }, { passive: true });
+
+  view.addEventListener('touchmove', (e) => {
+    if (!pulling || busy) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy <= 0) {                      // geste vers le haut : on laisse défiler
+      if (base > 0) { base = 0; place(0); }
+      return;
+    }
+    if (window.scrollY > 0) { pulling = false; place(0); return; }
+    // Le tirage nous appartient : sans ça, le navigateur reprend le geste.
+    if (e.cancelable) e.preventDefault();
+    base = Math.min(MAX, dy);
+    place(base);
+  }, { passive: false });
+
+  const finish = () => {
+    if (!pulling || busy) return;
+    if (base >= THRESHOLD) refresh();
+    else settle();
+    base = 0;
+  };
+
+  view.addEventListener('touchend', finish);
+  view.addEventListener('touchcancel', () => { if (pulling && !busy) settle(); });
+})();
