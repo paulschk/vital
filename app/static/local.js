@@ -16,8 +16,8 @@
   if (!localMode) return;
 
   const DB_NAME = 'vital';
-  const DB_VERSION = 2;
-  const STORES = ['fasting', 'food_log', 'foods', 'meals', 'weight', 'sleep_nights', 'settings'];
+  const DB_VERSION = 3;
+  const STORES = ['fasting', 'food_log', 'foods', 'meals', 'weight', 'sleep_nights', 'settings', 'offq'];
 
   let dbPromise = null;
 
@@ -43,6 +43,7 @@
         if (!db.objectStoreNames.contains('weight')) db.createObjectStore('weight', { keyPath: 'day' });
         if (!db.objectStoreNames.contains('sleep_nights')) db.createObjectStore('sleep_nights', { keyPath: 'night_date' });
         if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'k' });
+        if (!db.objectStoreNames.contains('offq')) db.createObjectStore('offq', { keyPath: 'q' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -130,11 +131,37 @@
      OpenFoodFacts, avec un cache mémoire par requête. */
   const offCache = new Map();
   let offBlockedUntil = 0;
-  let offUnavailable = false;
+  let offLastError = null;   // 'timeout' | 'quota' | 'reseau'
+
+  /* Le cache mémoire mourait à chaque relance de l'app : les mêmes recherches
+     repartaient donc vers OpenFoodFacts et consommaient son quota (10 requêtes
+     par minute jusqu'au 503). Celui-ci survit dans la base locale. */
+  const OFF_TTL = 14 * 24 * 3600_000;        // réponse pleine
+  const OFF_TTL_EMPTY = 24 * 3600_000;       // recherche sans résultat
+
+  async function offStored(key) {
+    try {
+      const row = await get('offq', key);
+      if (!row || !Array.isArray(row.rows)) return null;
+      const ttl = row.rows.length ? OFF_TTL : OFF_TTL_EMPTY;
+      return Date.now() - row.at > ttl ? null : row.rows;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function offRemember(key, rows) {
+    put('offq', { q: key, at: Date.now(), rows }).catch(() => {});
+  }
 
   async function offSearch(q, limit) {
     const key = norm(q);
     if (offCache.has(key)) return offCache.get(key);
+    const stored = await offStored(key);
+    if (stored) {
+      offCache.set(key, stored);
+      return stored;
+    }
     // OpenFoodFacts limite fortement son endpoint de recherche : après un 503,
     // on se met en retrait une minute au lieu de marteler le service.
     if (Date.now() < offBlockedUntil) return [];
@@ -163,7 +190,7 @@
       // OFF renvoie une page HTML (quota) au lieu du JSON quand il throttle.
       if (body.trim().startsWith('<')) throw new Error('503');
       const data = JSON.parse(body);
-      offUnavailable = false;
+      offLastError = null;
       const words = norm(q).split(/\s+/).filter((w) => w.length > 2);
       const rows = (data.products || []).map((p) => {
         const n = p.nutriments || {};
@@ -189,11 +216,21 @@
         };
       }).filter(Boolean);
       offCache.set(key, rows);
+      offRemember(key, rows);
+      offLastError = null;
       return rows;
     } catch (e) {
-      offCache.set(key, []);
-      offUnavailable = true;
-      offBlockedUntil = Date.now() + 60_000;
+      /* Trois pannes très différentes, et l'utilisateur n'a pas le même geste
+         pour chacune : un dépassement du plafond de 3,5 s se retente aussitôt,
+         un 503 de quota demande d'attendre une minute, une absence de réseau
+         demande d'en sortir. On ne les confond plus — et on ne met plus l'échec
+         en cache : une recherche ratée doit pouvoir réussir à la suivante. */
+      const name = String((e && e.name) || '');
+      const msg = String((e && e.message) || '');
+      offLastError = (name === 'TimeoutError' || name === 'AbortError')
+        ? 'timeout'
+        : (msg === '503' ? 'quota' : 'reseau');
+      if (offLastError === 'quota') offBlockedUntil = Date.now() + 60_000;
       return [];
     }
   }
@@ -720,8 +757,12 @@
   route('GET', /^\/api\/foods$/, async (m, q) => searchFoods(q.get('q') || '', Number(q.get('limit')) || 30));
   route('GET', /^\/api\/foods\/search$/, async (m, q) => {
     const rows = await searchFoods(q.get('q') || '', Number(q.get('limit')) || 20);
-    if (!rows.length && offUnavailable) {
-      throw err(503, 'Open Food Facts est momentanément indisponible (limite de débit) — réessaie dans une minute.');
+    if (!rows.length && offLastError) {
+      throw err(503, offLastError === 'timeout'
+        ? 'Open Food Facts n’a pas répondu dans les 3,5 s — réessaie.'
+        : offLastError === 'quota'
+          ? 'Open Food Facts limite les recherches à 10 par minute — réessaie dans une minute.'
+          : 'Pas de réseau pour interroger Open Food Facts.');
     }
     return rows;
   });
@@ -734,7 +775,11 @@
     // Pas en local : on demande le produit à OpenFoodFacts par son code.
     try {
       const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`,
-        { headers: { Accept: 'application/json' } });
+        {
+          headers: { Accept: 'application/json' },
+          signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
+            ? AbortSignal.timeout(6000) : undefined,
+        });
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       const p = data.product;
@@ -757,6 +802,10 @@
       await put('foods', row);
       return row;
     } catch (e) {
+      const n = String((e && e.name) || '');
+      if (n === 'TimeoutError' || n === 'AbortError') {
+        throw err(504, 'Open Food Facts n’a pas répondu à temps — réessaie.');
+      }
       throw err(404, 'produit introuvable hors ligne');
     }
   });
