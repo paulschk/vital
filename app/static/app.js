@@ -1190,7 +1190,7 @@ let searchTimer;
 $('#foodQuery').addEventListener('input', (ev) => {
   clearTimeout(searchTimer);
   const q = ev.target.value.trim();
-  if (!q) { $('#searchResults').innerHTML = ''; return; }
+  if (!q) { $('#searchResults').innerHTML = ''; $('#offSlot').innerHTML = ''; return; }
   searchTimer = setTimeout(() => searchFoods(q), 260);
 });
 
@@ -1207,16 +1207,17 @@ async function searchFoods(q, net) {
   try {
     const rows = await api(`/api/foods/search?q=${encodeURIComponent(q)}&limit=20${net ? '&off=1' : ''}`);
     if (!rows.length) {
+      el.innerHTML = '';
       if (net) {
-        el.innerHTML = `<li class="empty">Aucun résultat pour « ${esc(q)} », même sur Open Food Facts.</li>`;
+        $('#offSlot').innerHTML = `<p class="hint">Aucun résultat pour « ${esc(q)} », même sur Open Food Facts.</p>`;
         return;
       }
-      el.innerHTML = `<li class="empty">Rien dans la base locale pour « ${esc(q)} ».</li>
-        <li class="off-row"><button class="off-search" data-off="1">Chercher sur Open Food Facts</button></li>`;
-      const btn = el.querySelector('.off-search');
-      if (btn) btn.addEventListener('click', () => searchFoods(q, true));
+      $('#offSlot').innerHTML = `<p class="hint">Rien dans la base locale pour « ${esc(q)} ».</p>
+        <button class="off-search">Chercher sur Open Food Facts</button>`;
+      $('#offSlot').querySelector('.off-search').addEventListener('click', () => searchFoods(q, true));
       return;
     }
+    $('#offSlot').innerHTML = '';
     el.innerHTML = rows.map((f, i) => `
       <li class="result-row">
         <button class="result-main" data-food-i="${i}">

@@ -7,7 +7,7 @@
 <meta name="description" content="Vital — jeûne intermittent, nutrition et sommeil, auto-hébergé."/>
 <title>Vital</title>
 <link rel="manifest" href="manifest.webmanifest"/>
-<link rel="stylesheet" href="style.css?v=63"/>
+<link rel="stylesheet" href="style.css?v=64"/>
 <link rel="icon" href="icon.svg" type="image/svg+xml"/>
 </head>
 <body>
@@ -240,6 +240,9 @@
                autocomplete="off" enterkeyhint="search" />
         <button class="btn ghost" id="scanBtn" title="Scanner un code-barres">Scan</button>
       </div>
+      <!-- Le seul accès au réseau, et il doit rester au-dessus du clavier :
+           placé dans la liste des résultats, il tombait hors de l'écran. -->
+      <div id="offSlot"></div>
       <p class="hint" id="mealHint">Choisis un repas, puis ajoute en un appui.</p>
     </div>
     <ul class="list results" id="searchResults"></ul>
@@ -418,6 +421,6 @@
 
 <script src="seed-foods.js"></script>
 <script src="local.js"></script>
-<script src="app.js?v=63"></script>
+<script src="app.js?v=64"></script>
 </body>
 </html>

@@ -182,7 +182,9 @@ main{max-width:720px;margin:0 auto;padding:18px var(--pad) 8px}
 .meal-chips .chip{white-space:nowrap;flex:0 0 auto}
 
 /* Le seul chemin vers Open Food Facts : un appui explicite. */
-.off-row { list-style: none; padding: 2px 0 10px; }
+#offSlot { display: flex; flex-direction: column; gap: 7px; margin-top: 9px; }
+#offSlot:empty { margin-top: 0; }
+#offSlot .hint { margin: 0; }
 .off-search {
   display: block; width: 100%; padding: 11px 14px;
   background: rgba(59, 130, 246, 0.14);
