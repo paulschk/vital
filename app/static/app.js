@@ -1245,7 +1245,9 @@ async function quickAdd(food, grams) {
       method: 'POST',
       body: {
         day: state.day, label: food.name, grams, meal: state.meal,
-        food_id: food.id ?? null, off_code: food.id ? null : (food.code || null),
+        food_id: food.id ?? null, /* les résultats portent `barcode` ; `code` n'existe pas — le code-barres
+           partait donc nul et l'ajout échouait faute d'aliment identifiable. */
+          off_code: food.id ? null : (food.code || food.barcode || null),
       },
     });
     toast(`${food.name} · ${grams} g → ${MEAL_INFO[state.meal].label}`);
@@ -1445,7 +1447,9 @@ function openPortionSheet(food) {
           grams,
           meal: state.meal,
           food_id: food.id ?? null,
-          off_code: food.id ? null : (food.code || null),
+          /* les résultats portent `barcode` ; `code` n'existe pas — le code-barres
+           partait donc nul et l'ajout échouait faute d'aliment identifiable. */
+          off_code: food.id ? null : (food.code || food.barcode || null),
         },
       });
       closeSheet();

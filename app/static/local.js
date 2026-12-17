@@ -826,6 +826,50 @@
     const day = body.day || dayOf();
     const grams = Number(body.grams) || 100;
     let kcal = body.kcal, protein = body.protein, carbs = body.carbs, fat = body.fat, fiber = body.fiber;
+
+    /* Un aliment trouvé sur Open Food Facts n'a pas d'identifiant local : il
+       n'arrive qu'avec son code-barres. Le serveur résolvait ce cas, l'app
+       locale non — d'où « macros ou aliment requis » sur une quantité
+       personnalisée alors que les valeurs étaient connues de la recherche. */
+    if (body.food_id == null && body.off_code && kcal == null) {
+      const code = String(body.off_code);
+      let f = (await all('foods')).find((x) => x.barcode === code) || null;
+      if (!f) {
+        try {
+          const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`,
+            {
+              headers: { Accept: 'application/json' },
+              signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
+                ? AbortSignal.timeout(6000) : undefined,
+            });
+          if (!res.ok) throw new Error(String(res.status));
+          const data = await res.json();
+          const p = data && data.product;
+          const n = (p && p.nutriments) || {};
+          const k = n['energy-kcal_100g'] != null
+            ? Number(n['energy-kcal_100g'])
+            : (n.energy_100g ? Number(n.energy_100g) / 4.184 : null);
+          if (!p || k == null) throw new Error('valeurs absentes');
+          f = {
+            name: String(p.product_name || `Produit ${code}`).slice(0, 120),
+            brand: (String(p.brands || '').split(',')[0] || '').slice(0, 60) || null,
+            barcode: code,
+            kcal: Math.round(k),
+            protein: n.proteins_100g != null ? Number(n.proteins_100g) : null,
+            carbs: n.carbohydrates_100g != null ? Number(n.carbohydrates_100g) : null,
+            fat: n.fat_100g != null ? Number(n.fat_100g) : null,
+            fiber: n.fiber_100g != null ? Number(n.fiber_100g) : null,
+            qty: p.quantity || null,
+            source: 'off',
+          };
+          f.id = await put('foods', f);
+        } catch (e) {
+          throw err(404, 'produit introuvable hors ligne — ajoute-le par son nom');
+        }
+      }
+      body.food_id = f.id;
+    }
+
     if (body.food_id != null && kcal == null) {
       const f = await get('foods', Number(body.food_id));
       if (!f) throw err(404, 'Aliment inconnu');
@@ -833,7 +877,7 @@
       kcal = (f.kcal || 0) * k; protein = (f.protein || 0) * k;
       carbs = (f.carbs || 0) * k; fat = (f.fat || 0) * k; fiber = (f.fiber || 0) * k;
     }
-    if (kcal == null) throw err(400, 'macros ou aliment requis');
+    if (kcal == null) throw err(400, 'valeurs nutritionnelles inconnues pour cet aliment');
     const meal = ['breakfast', 'lunch', 'dinner', 'snack'].includes(String(body.meal || '').toLowerCase())
       ? String(body.meal).toLowerCase() : 'snack';
     await put('food_log', {
