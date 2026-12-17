@@ -162,56 +162,55 @@
       offCache.set(key, stored);
       return stored;
     }
-    // OpenFoodFacts limite fortement son endpoint de recherche : après un 503,
-    // on se met en retrait une minute au lieu de marteler le service.
+    // Le moteur peut limiter : après un 503, on se met en retrait une minute
+    // au lieu de marteler le service.
     if (Date.now() < offBlockedUntil) return [];
     try {
-      // `api/v2/search` renvoie du bruit (pour « truite fumée » : « Prince »,
-      // « Prince», « pain de gamme ») et une page de blocage dès qu'il y a un
-      // accent. L'endpoint historique `cgi/search.pl` fait une vraie recherche
-      // textuelle : on l'utilise, avec la requête désaccentuée.
+      /* Search-a-licious est le moteur que l'éditeur recommande désormais.
+         L'ancien `cgi/search.pl` exige maintenant un compte : il répond une page
+         « réservée aux utilisateurs avec un compte Open Food Facts » en 60 ms, ce
+         que l'app prenait pour un dépassement de quota. Celui-ci répond en 80 ms,
+         comprend les accents, et autorise l'origine de l'app (CORS). */
       const params = new URLSearchParams({
-        search_terms: norm(q),
-        search_simple: '1',
-        action: 'process',
-        json: '1',
+        q: q,
         page_size: String(Math.max(5, Math.min(limit, 20))),
-        fields: 'code,product_name,brands,nutriments,quantity',
+        fields: 'code,product_name,brands,quantity,serving_size,nutriments',
       });
-      const res = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?${params}`,
+      const res = await fetch(`https://search.openfoodfacts.org/search?${params}`,
         {
           headers: { Accept: 'application/json' },
           // Sans plafond, une recherche inconnue fige l'interface plusieurs secondes.
           signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
-            ? AbortSignal.timeout(3500) : undefined,
+            ? AbortSignal.timeout(5000) : undefined,
         });
       if (!res.ok) throw new Error(String(res.status));
       const body = await res.text();
-      // OFF renvoie une page HTML (quota) au lieu du JSON quand il throttle.
+      // Une page HTML à la place du JSON = blocage ou quota, jamais un résultat.
       if (body.trim().startsWith('<')) throw new Error('503');
       const data = JSON.parse(body);
       offLastError = null;
-      const words = norm(q).split(/\s+/).filter((w) => w.length > 2);
-      const rows = (data.products || []).map((p) => {
+      /* `brands` arrive sous la forme ["xx:Marque"] : le préfixe est la langue. */
+      const brandOf = (b) => {
+        const first = Array.isArray(b) ? b[0] : b;
+        return String(first || '').replace(/^[a-z]{2}:/i, '').split(',')[0].trim().slice(0, 60) || null;
+      };
+      const rows = (data.hits || []).map((p) => {
         const n = p.nutriments || {};
         const kcal = n['energy-kcal_100g'] != null
           ? Number(n['energy-kcal_100g'])
           : (n.energy_100g ? Number(n.energy_100g) / 4.184 : null);
         const name = String(p.product_name || '').trim();
         if (!name || kcal == null) return null;
-        // Écarte les produits hors sujet que l'index remonte parfois.
-        const hay = norm(`${name} ${p.brands || ''}`);
-        if (words.length && !words.every((w) => hay.includes(w))) return null;
         return {
           name: name.slice(0, 120),
-          brand: (String(p.brands || '').split(',')[0] || '').slice(0, 60) || null,
+          brand: brandOf(p.brands),
           barcode: p.code || null,
           kcal: Math.round(kcal),
           protein: n.proteins_100g != null ? Number(n.proteins_100g) : null,
           carbs: n.carbohydrates_100g != null ? Number(n.carbohydrates_100g) : null,
           fat: n.fat_100g != null ? Number(n.fat_100g) : null,
           fiber: n.fiber_100g != null ? Number(n.fiber_100g) : null,
-          qty: p.quantity || null,
+          qty: p.quantity || p.serving_size || null,
           source: 'off',
         };
       }).filter(Boolean);
@@ -763,7 +762,7 @@
       throw err(503, offLastError === 'timeout'
         ? 'Open Food Facts n’a pas répondu dans les 3,5 s — réessaie.'
         : offLastError === 'quota'
-          ? 'Open Food Facts limite les recherches à 10 par minute — réessaie dans une minute.'
+          ? 'Open Food Facts refuse la recherche pour l’instant — réessaie dans une minute.'
           : 'Pas de réseau pour interroger Open Food Facts.');
     }
     return rows;

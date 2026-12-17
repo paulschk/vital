@@ -1077,21 +1077,24 @@ def foods_search_off(q: str = "", limit: int = 20, off: int = 0) -> list[dict]:
 
     if remote is None:
         params = urllib.parse.urlencode({
-            "search_terms": q,
-            "search_simple": 1,
-            "action": "process",
-            "json": 1,
+            "q": q,
             "page_size": limit,
-            "fields": "code,product_name,brands,nutriments,quantity",
+            "fields": "code,product_name,brands,quantity,serving_size,nutriments",
         })
-        url = f"https://world.openfoodfacts.org/cgi/search.pl?{params}"
+        # Search-a-licious : l'ancien cgi/search.pl exige désormais un compte et
+        # répond une page de blocage en 60 ms — que l'app lisait comme un quota.
+        url = "https://search.openfoodfacts.org/search?" + params
         remote = []
         failure = None
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Vital/1.0 (homelab perso)"})
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "Vital/1.0 (homelab perso)", "Accept": "application/json"})
             with urllib.request.urlopen(req, timeout=8) as r:
-                data = json.load(r)
-            for p in data.get("products", []):
+                raw = r.read().decode("utf-8", "replace")
+            if raw.lstrip().startswith("<"):
+                raise ValueError("page de blocage")
+            data = json.loads(raw)
+            for p in data.get("hits", []):
                 name = (p.get("product_name") or "").strip()
                 n = p.get("nutriments") or {}
                 kcal = _num(n.get("energy-kcal_100g"))
@@ -1100,30 +1103,32 @@ def foods_search_off(q: str = "", limit: int = 20, off: int = 0) -> list[dict]:
                     kcal = round(kj / 4.184, 1) if kj else None
                 if not name or kcal is None:
                     continue
+                tags = p.get("brands") or []
+                first = tags[0] if isinstance(tags, list) else tags
+                brand = re.sub(r"^[a-z]{2}:", "", str(first or "")).split(",")[0].strip()[:60]
                 remote.append({
                     "code": (p.get("code") or "").strip(),
                     "name": name[:120],
-                    "brand": (p.get("brands") or "").split(",")[0].strip()[:60],
+                    "brand": brand,
                     "kcal": kcal,
                     "protein": _num(n.get("proteins_100g")),
                     "carbs": _num(n.get("carbohydrates_100g")),
                     "fat": _num(n.get("fat_100g")),
                     "fiber": _num(n.get("fiber_100g")),
-                    "qty": (p.get("quantity") or "")[:30],
+                    "qty": (p.get("quantity") or p.get("serving_size") or "")[:30],
                     "source": "off",
                 })
             with _SEARCH_LOCK:
                 _SEARCH_CACHE[key] = (now, remote)
         except urllib.error.HTTPError as e:
-            # 503 = quota de recherche (dix par minute) ; le reste = réseau.
-            failure = "quota" if e.code == 503 else "reseau"
+            failure = "quota" if e.code in (429, 503) else "reseau"
         except Exception:
             failure = "reseau"
 
         # Une recherche demandée explicitement et refusée doit le dire : renvoyer
         # une liste vide ferait croire que le produit n'existe pas.
         if failure and not remote:
-            raise HTTPException(503, "Open Food Facts limite les recherches à 10 par minute — réessaie dans une minute."
+            raise HTTPException(503, "Open Food Facts refuse la recherche pour l’instant — réessaie dans une minute."
                                 if failure == "quota" else
                                 "Open Food Facts n’a pas répondu — réessaie.")
 
