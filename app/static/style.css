@@ -640,3 +640,58 @@ input[type="time"].input{min-width:0;width:100%}
 .ptr-label{font-size:.8rem;font-weight:600;color:#d1fae5;white-space:nowrap}
 .ptr.armed .ptr-label{color:#fff}
 #view-sleep{will-change:transform}
+
+/* ── carte de phase : une porte vers la frise ── */
+.tappable{cursor:pointer;-webkit-tap-highlight-color:transparent;transition:border-color .18s ease}
+.tappable:active{border-color:var(--accent)}
+.tappable:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.head-right{display:flex;align-items:center;gap:10px}
+.card-chev{font-size:1.15rem;line-height:1;color:var(--muted);opacity:.75}
+
+/* ── frise des phases (feuille) ── */
+.tl-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.tl-elapsed{font-size:1.5rem;font-weight:650;letter-spacing:-.01em}
+.tl-now{font-size:.78rem;text-transform:uppercase;letter-spacing:.09em;color:var(--accent-soft)}
+.tl-meta{margin:2px 0 0;font-size:.8rem;line-height:1.5;color:var(--muted)}
+
+.tl-gauge{position:relative;margin:30px 0 6px;padding-bottom:20px}
+.tl-bar{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden}
+.tl-bar span{display:block;height:100%;border-radius:999px;
+  background:linear-gradient(90deg,var(--accent-a16),var(--accent))}
+.tl-dot{position:absolute;top:-3px;width:14px;height:14px;margin-left:-7px;border-radius:50%;
+  background:var(--accent);box-shadow:0 0 0 3px rgba(59,130,246,.22)}
+.tl-goal{position:absolute;top:-4px;height:16px;width:2px;margin-left:-1px;
+  background:var(--accent-soft);opacity:.8;border-radius:2px}
+.tl-goal b{position:absolute;top:-14px;left:50%;transform:translateX(-50%);
+  font-size:.62rem;font-weight:600;color:var(--accent-soft);white-space:nowrap}
+.tl-goal--end b{left:auto;right:0;transform:none}
+.tl-scale{position:absolute;left:0;right:0;top:16px;height:12px}
+.tl-scale i{position:absolute;transform:translateX(-50%);font-style:normal;
+  font-size:.62rem;color:var(--muted);white-space:nowrap}
+.tl-scale i:first-child{transform:none}
+.tl-scale i:last-child{transform:translateX(-100%)}
+
+.tl{list-style:none;margin:14px 0 0;padding:0;position:relative}
+.tl:before{content:"";position:absolute;left:5px;top:8px;bottom:22px;width:2px;
+  background:var(--border-soft);border-radius:2px}
+.tl-step{position:relative;padding:0 0 18px 26px}
+.tl-step:last-child{padding-bottom:4px}
+.tl-pin{position:absolute;left:0;top:5px;width:12px;height:12px;border-radius:50%;
+  background:var(--bg);border:2px solid var(--border)}
+.tl-step.done .tl-pin{background:var(--accent);border-color:var(--accent);opacity:.45}
+.tl-step.now .tl-pin{background:var(--accent);border-color:var(--accent);
+  box-shadow:0 0 0 3px rgba(59,130,246,.22)}
+.tl-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tl-when{font-size:.72rem;font-variant-numeric:tabular-nums;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.07em}
+.tl-flag{font-size:.62rem;text-transform:uppercase;letter-spacing:.08em;
+  padding:2px 7px;border-radius:999px;background:var(--accent-a16);color:var(--accent-soft)}
+.tl-step.done .tl-flag{background:rgba(255,255,255,.06);color:var(--muted)}
+.tl-name{margin-top:3px;font-size:.95rem;font-weight:600}
+.tl-step.done .tl-name{color:var(--muted);font-weight:500}
+.tl-step.next .tl-name{opacity:.9}
+.tl-desc{margin:4px 0 0;font-size:.8rem;line-height:1.55;color:var(--text);opacity:.8}
+.tl-step.done .tl-desc{opacity:.55}
+.tl-step.now{background:linear-gradient(90deg,rgba(59,130,246,.11),rgba(59,130,246,.02));
+  border-radius:var(--r-sm);padding:10px 12px 12px 26px}
+.tl-foot{margin:8px 0 0;font-size:.72rem;line-height:1.5;color:var(--muted)}

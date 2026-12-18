@@ -1421,9 +1421,20 @@ $('#csvImport').addEventListener('change', async (e) => {
 
 /* ── feuille de portion ── */
 const sheet = $('#sheet'), backdrop = $('#sheetBackdrop');
-function closeSheet() { sheet.hidden = true; backdrop.hidden = true; }
+function closeSheet() {
+  sheet.hidden = true; backdrop.hidden = true;
+  window.__phasesLive = false; window.__phasesStamp = null;
+}
 backdrop.addEventListener('click', closeSheet);
 $('#sheetClose').addEventListener('click', closeSheet);
+
+const phaseCard = $('#phaseCard');
+if (phaseCard) {
+  phaseCard.addEventListener('click', openPhasesSheet);
+  phaseCard.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPhasesSheet(); }
+  });
+}
 
 function openPortionSheet(food) {
   $('#sheetTitle').textContent = food.name;
@@ -1757,6 +1768,69 @@ const PHASES = [
     desc: 'Autophagie et renouvellement cellulaire s’installent. À mener avec prudence : bois de l’eau et surveille ton ressenti.' },
 ];
 
+/* ── frise des phases : où j'en suis, et chaque étape expliquée ── */
+const PHASE_SPAN = (i) => {
+  const from = i === 0 ? 0 : PHASES[i - 1].until;
+  const to = PHASES[i].until;
+  return `${from} → ${to === Infinity ? '24 h et plus' : `${to} h`}`;
+};
+
+function renderPhasesSheet(hoursIn, target) {
+  const hrs = Math.max(0, Number(hoursIn) || 0);
+  const idx = phaseFor(Math.max(hrs, 0.0001));
+  const pos = Math.min(hrs, 24) / 24 * 100;
+  const goal = target ? Math.min(Number(target), 24) / 24 * 100 : null;
+  const boundary = PHASES[idx].until;
+  const nextPhase = PHASES[idx + 1];
+
+  const header = hrs > 0
+    ? `<div class="tl-head"><span class="tl-elapsed">${fmtH(hrs)}</span>
+         <span class="tl-now">${esc(PHASES[idx].label)}</span></div>
+       <p class="tl-meta">${boundary === Infinity
+          ? 'Au-delà de 24 h : boire, saler raisonnablement, et s’arrêter au moindre malaise.'
+          : `Prochaine étape « ${esc(nextPhase ? nextPhase.label : '—')} » dans ${fmtH(boundary - hrs)}.`}</p>`
+    : `<div class="tl-head"><span class="tl-elapsed">—</span><span class="tl-now">aucun jeûne</span></div>
+       <p class="tl-meta">Les cinq étapes se comptent à partir du dernier repas.</p>`;
+
+  const gauge = hrs > 0 ? `
+    <div class="tl-gauge" aria-hidden="true">
+      <div class="tl-bar"><span style="width:${pos.toFixed(1)}%"></span></div>
+      ${goal != null ? `<i class="tl-goal${goal > 78 ? ' tl-goal--end' : ''}" style="left:${goal.toFixed(1)}%">` +
+          `<b>objectif ${String(target).replace('.', ',')} h</b></i>` : ''}
+      <i class="tl-dot" style="left:${pos.toFixed(1)}%"></i>
+      <div class="tl-scale">
+        <i style="left:0">0 h</i><i style="left:16.7%">4 h</i><i style="left:50%">12 h</i>
+        <i style="left:66.7%">16 h</i><i style="left:100%">24 h</i>
+      </div>
+    </div>` : '';
+
+  const steps = PHASES.map((ph, i) => {
+    const st = hrs <= 0 ? 'next' : (i < idx ? 'done' : (i === idx ? 'now' : 'next'));
+    const flag = st === 'now' ? 'vous êtes ici' : (st === 'done' ? 'terminée' : '');
+    return `<li class="tl-step ${st}">
+      <div class="tl-line"><span class="tl-pin"></span>
+        <span class="tl-when">${PHASE_SPAN(i)}</span>
+        ${flag ? `<span class="tl-flag">${flag}</span>` : ''}</div>
+      <div class="tl-name">${esc(ph.label.charAt(0).toUpperCase() + ph.label.slice(1))}</div>
+      <p class="tl-desc">${esc(ph.desc)}</p>
+    </li>`;
+  }).join('');
+
+  $('#sheetTitle').textContent = 'Les phases du jeûne';
+  $('#sheetBody').innerHTML = `${header}${gauge}<ol class="tl">${steps}</ol>
+    <p class="tl-foot">Repères physiologiques généraux, pas un avis médical : chaque corps suit son rythme.</p>`;
+}
+
+function openPhasesSheet() {
+  const f = state.fasting || {};
+  const cur = f.current;
+  const hours = cur ? (Date.now() - new Date(cur.started_at).getTime()) / 3600000 : 0;
+  const target = Number((cur && cur.protocol_hours) || f.protocol_hours || 16);
+  renderPhasesSheet(Math.max(0, hours), target);
+  sheet.hidden = false; backdrop.hidden = false;
+  window.__phasesLive = true;
+}
+
 function phaseFor(hours) {
   return PHASES.findIndex((p) => hours < p.until);
 }
@@ -1804,6 +1878,16 @@ function updatePhaseCursor(hours, target) {
   // Ce que la phase veut dire, dit simplement : c'est la question qu'on se pose
   // en regardant la barre d'avancement.
   if (desc) desc.textContent = phase.desc;
+
+  // La frise, si elle est ouverte, suit le compteur : on ne la reconstruit
+  // qu'au changement de minute pour ne pas repeindre le DOM chaque seconde.
+  if (window.__phasesLive && $('#sheetTitle').textContent === 'Les phases du jeûne') {
+    const stamp = Math.floor(hours * 60);
+    if (window.__phasesStamp !== stamp) {
+      window.__phasesStamp = stamp;
+      renderPhasesSheet(hours, target);
+    }
+  }
 
   const remaining = to - hours;
   const next = idx + 1 < PHASES.length ? PHASES[idx + 1].label : null;
